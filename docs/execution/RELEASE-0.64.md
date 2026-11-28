@@ -1,6 +1,6 @@
 # Release 0.64.0 — the page follows the room clock
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-28 to `studbook-luann` (gru), revision `e1fb4354f1697a07237ac6229073a4cc8c906bde`. Pre-deploy backup `20261128T185615Z` (SHA256 `b721aea6…8d17`, matched on the machine), restore tested: 15 accounts, 514 horses, 0 problems. No room was at the post at the backup.
 
 ## The problem
 
