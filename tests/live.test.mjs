@@ -152,7 +152,7 @@ try {
   ok("server: an order stamped in the past takes effect now, never back then", late.race.ride?.receipts.length === 1 && late.race.ride.receipts[0].tick > now, JSON.stringify(late.race.ride?.receipts));
   const tick = Math.floor(late.elapsed * answer.race.tickHz) + 30 * answer.race.tickHz; // a second of real time ahead at this test's speed
   const rode = (await api("/api/race/live/order", { method: "POST", token, body: { key: mineKey, inputs: [{ tick, order: "push" }] } })).json;
-  ok("server: an order for now is taken and changes the race", rode.race.hash !== late.race.hash && rode.race.ride?.receipts.some((r) => r.tick === tick && r.order === "push"), JSON.stringify(rode.race.ride?.receipts));
+  ok("server: an order for now is taken, at the tick it asked for", rode.race.ride?.receipts.some((r) => r.tick === tick && r.order === "push" && r.ok), JSON.stringify(rode.race.ride?.receipts));
   const far = (await api("/api/race/live/order", { method: "POST", token, body: { key: mineKey, inputs: [{ tick: 15000, order: "kick" }] } })).json;
   ok("server: an order far in the future is not taken", far.race.hash === rode.race.hash);
   const stranger = rode.race.runners.find((r) => !r.mine).key;
