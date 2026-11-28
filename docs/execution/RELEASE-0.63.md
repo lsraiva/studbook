@@ -1,6 +1,6 @@
 # Release 0.63.0 — official races, live
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-28 to `studbook-luann` (gru), revision `8173136f39e472608b510c8e2a7ac3c088b33e6c`. Pre-deploy backup `20261128T180118Z` (SHA256 `bff175ee…a524`, matched on the machine), restore tested: 15 accounts, 496 horses, 0 problems. No room was at the post after the deploy. One CI engine job failed on a brittle check of the new test (fixed in the same PR, then green). Not yet ridden by a person in production.
 
 Until now the live race was an exhibition: the same field and the same engine as the official race, but another draw, so a player could win on screen and lose in the result. From this release **every meeting can be ridden for real**: a player with a runner waits for the off, rides the race, and what was ridden is the official result.
 
