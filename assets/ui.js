@@ -5,7 +5,8 @@ import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
 import { appearanceFor, coatSvg } from "./phenotype.js?v=0.33.0";
 import { paintCoat } from "./coat-portrait.js?v=0.38.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.61.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.62.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.62.0";
 
 import {
   applyAction,
@@ -424,6 +425,25 @@ function screenFromHash() {
 
 let screen = screenFromHash();
 
+/**
+ * The sound of the place (assets/ambience.js): wind and birds in the yard, crickets after dark,
+ * the murmur of the course on the racing screens, silence over the tables of money. It follows the
+ * sound switch, and steps aside while a race or a birth is on stage (they have their own sound).
+ */
+const ambience = new Ambience();
+window.__studbookAmbience = ambience;
+function ambienceScene() {
+  // ?pasture=dusk or ?pasture=day pins the light, as it does for the living stable
+  const pinned = new URLSearchParams(location.search).get("pasture");
+  const hour = new Date().getHours();
+  const dusk = pinned === "dusk" ? true : pinned === "day" ? false : hour >= 17 || hour < 6;
+  ambience.setScene(sceneFor(screen, dusk));
+}
+new MutationObserver(() => ambience.duck(document.body.classList.contains("stage-open")))
+  .observe(document.body, { attributes: true, attributeFilter: ["class"] });
+// the light changes while the page stays open: look again now and then
+setInterval(ambienceScene, 5 * 60 * 1000);
+
 function showScreen(name) {
   const next = SCREENS.includes(name) ? name : "yard";
   const changing = document.body.dataset.screen && document.body.dataset.screen !== next;
@@ -445,6 +465,7 @@ function showScreen(name) {
     button.setAttribute("aria-current", String(button.dataset.screen === screen));
   }
   tabIndicator(el("tabs"));
+  ambienceScene();
 }
 window.addEventListener("resize", () => tabIndicator(el("tabs")));
 
@@ -472,6 +493,7 @@ const SOUND_KEY = "hf:studbook:sound";
 const CARE_KEY = "hf:studbook:care";
 const FOAL_KEY = "hf:studbook:foalSeen";
 let soundOn = readStore(SOUND_KEY) !== "off";
+ambience.setEnabled(soundOn);
 let careChoice = readStore(CARE_KEY) || "plain";
 let shownFoal = readStore(FOAL_KEY) || "";
 let revealQueue = [];
@@ -1172,7 +1194,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.61.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.62.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2559,7 +2581,7 @@ async function shareHorse(horse, { tier = null, born = false, button = null } = 
   const online = /^https?:$/.test(location.protocol) && !/^(localhost|127\.|\[::1\])/.test(location.host);
   if (button) button.disabled = true;
   try {
-    const { shareCard } = await import("./share-card.js?v=0.61.0");
+    const { shareCard } = await import("./share-card.js?v=0.62.0");
     const outcome = await shareCard({
       name: horse.name,
       src: portraitOf(horse.lineage, horse.age),
@@ -2595,7 +2617,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.61.0");
+  recapModule ??= import("./recap.js?v=0.62.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3174,7 +3196,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.61.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.62.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -4206,6 +4228,7 @@ if (soundButton) {
     writeStore(SOUND_KEY, soundOn ? "on" : "off");
     soundButton.textContent = `sound: ${soundOn ? "on" : "off"}`;
     if (soundOn) chime(2, true);
+    ambience.setEnabled(soundOn);
   });
 }
 
