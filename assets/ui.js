@@ -5,8 +5,8 @@ import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
 import { appearanceFor, coatSvg } from "./phenotype.js?v=0.33.0";
 import { paintCoat } from "./coat-portrait.js?v=0.38.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.63.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.63.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.64.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.64.0";
 
 import {
   applyAction,
@@ -681,7 +681,38 @@ function celebrateFirsts(v) {
   }
 }
 
+/**
+ * Online the room moves on its own clock, and the server never calls: the page has to ask. Until
+ * now it asked only when the player did something, so a meeting that closed (or a race that was
+ * run) showed only after a reload. The page now asks by itself: just after the meeting's clock
+ * runs out, every few seconds while a result is due, and once a minute otherwise (the clock of
+ * this device may be wrong, and other rooms move the market). Quietly: a failed ask says nothing
+ * and is tried again, and an answer that brings nothing new redraws nothing.
+ */
+let roomVersion = null;
+let roomTimer = 0;
+const roomMark = (msg) => `${msg.version}|${msg.room?.closesAt}|${msg.room?.live ? 1 : 0}`;
+function watchRoom(delay) {
+  clearTimeout(roomTimer);
+  if (!CLOUD() || !view?.room || document.hidden) return;
+  const left = Number(view.room.closesAt) - Date.now();
+  const due = view.room.live || view.post || left <= 0;
+  const wait = delay ?? (due ? 3000 : Math.min(left + 2500, 60_000));
+  roomTimer = setTimeout(async () => {
+    // a race or a birth on stage refreshes for itself when it ends
+    if (document.body.classList.contains("stage-open")) return watchRoom(3000);
+    try {
+      const out = await cloudApi("/api/me", { token: tokenStore.get() });
+      if (out?.state && roomMark(out.state) !== roomVersion) return onState(out.state);
+    } catch { /* the link is down or the server is busy: ask again */ }
+    watchRoom();
+  }, Math.max(1000, wait));
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) watchRoom(300); });
+window.__studbookRoomWatch = { timer: () => roomTimer, mark: () => roomVersion };
+
 function onState(msg) {
+  roomVersion = roomMark(msg);
   view = msg.view ? { ...msg.view, room: msg.room ?? msg.view.room ?? null, cloud: Boolean(msg.cloud ?? msg.view.cloud), account: msg.account ?? msg.view.account ?? null } : null;
   appReady();
   el("advance").hidden = Boolean(view?.cloud);
@@ -705,6 +736,7 @@ function onState(msg) {
   draw();
   renderHero();
   celebrateFirsts(view);
+  watchRoom();
 }
 
 function traitBars(traits) {
@@ -1194,7 +1226,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.63.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.64.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2581,7 +2613,7 @@ async function shareHorse(horse, { tier = null, born = false, button = null } = 
   const online = /^https?:$/.test(location.protocol) && !/^(localhost|127\.|\[::1\])/.test(location.host);
   if (button) button.disabled = true;
   try {
-    const { shareCard } = await import("./share-card.js?v=0.63.0");
+    const { shareCard } = await import("./share-card.js?v=0.64.0");
     const outcome = await shareCard({
       name: horse.name,
       src: portraitOf(horse.lineage, horse.age),
@@ -2617,7 +2649,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.63.0");
+  recapModule ??= import("./recap.js?v=0.64.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3196,7 +3228,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.63.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.64.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {

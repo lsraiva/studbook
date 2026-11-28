@@ -171,4 +171,21 @@ test.describe('online', () => {
     await expect(page.locator('.race-stage')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
+  test('the page follows the room clock by itself: a meeting that closes shows without a reload', async ({ page }) => {
+    test.setTimeout(90000);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const reg = await fetch(`${base}/api/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'watcher@studbook.test', password: 'correct horse battery' }) }).then((r) => r.json());
+    await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, reg.token);
+    await page.goto(`${base}/play`);
+    const clock = page.locator('.countdown').first();
+    await expect(clock).toBeVisible({ timeout: 20000 });
+    const first = await clock.getAttribute('data-closes');
+    const meeting = () => page.evaluate(() => window.__studbookRoomWatch && document.querySelector('.roomline')?.textContent);
+    const before = await meeting();
+    // nothing is clicked: the clock runs out, the server settles the meeting, and the page shows the next one
+    await expect.poll(() => page.locator('.countdown').first().getAttribute('data-closes'), { timeout: 40000 }).not.toBe(first);
+    expect(await meeting()).not.toBe(before);
+    expect(errors).toEqual([]);
+  });
 });
