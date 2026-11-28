@@ -1,6 +1,6 @@
 # Release 0.61.0 — causal odds in instalments
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-28 to `studbook-luann` (gru), revision `5a2d5e335427aa77a5c3a26d14d61af04c678cbe`. Pre-deploy backup `20261128T161604Z` (SHA256 `23a4b2ff…88eb`, matched on the machine), restore tested: 14 accounts, 494 horses, 0 problems. One CI browser job timed out opening the live race and passed on a re-run of the same commit.
 
 ## The problem
 
