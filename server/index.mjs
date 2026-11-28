@@ -31,6 +31,7 @@ import { planRoomTransfer } from "./room-transfer.mjs";
 import { writeJsonDurable, roomSnapshots, commitRoomTransfer, recoverRoomTransfers } from "./transfer-store.mjs";
 import { createWindowLimiter, clientAddress, sameCode } from "./auth-guard.mjs";
 import { prepareExhibition, runExhibition, cleanRide } from "../assets/race/exhibition.js";
+import { prepareLive, runLive, livePace, cleanInputs } from "../assets/race/live.js";
 
 import {
   LOCI as LOCUS_ORDER,
@@ -39,6 +40,10 @@ import {
   horseById,
   meta,
   runRound,
+  openPost,
+  postOf,
+  canPost,
+  liveField,
   setRaceEngine,
   setup,
   stableOf,
@@ -242,6 +247,8 @@ function openRoom(userId) {
     closesAt: Date.now() + SOLO_SECONDS * 1000,
     version: 1,
   };
+  // a new room decides its races the way the server does from its first meeting, so it can be ridden live
+  if (RACE_ENGINE) setRaceEngine(room.state, RACE_ENGINE);
   rooms.set(id, room);
   userRoom.set(userId, id);
   issueMints(room);
@@ -429,9 +436,103 @@ function frame(room, userId) {
       code: room.code,
       seats: seats.length,
       closesAt: room.closesAt,
+      // an official race is being run live (or about to be): when it starts, on the server's clock
+      live: lives.has(room.id) ? { startsIn: Math.max(0, lives.get(room.id).startsAt - Date.now()) } : null,
       season: room.state.season,
       meeting: room.state.meeting ?? 1,
     },
+  };
+}
+
+/**
+ * Official races, live. When a meeting's clock runs out and a player with a runner is waiting for
+ * the off, the meeting goes to post (the seed of its race is fixed and saved with the room) and
+ * the race is run in real time: riders' orders are stamped against the server's clock, never the
+ * client's, and when the last runner is home the meeting is settled from that seed with those
+ * orders. With nobody waiting, a meeting is settled at once, as it always was.
+ *
+ * Memory only: after a restart a room found at the post is settled with no orders.
+ */
+const LIVE_COUNTDOWN_MS = Number(process.env.LIVE_COUNTDOWN_MS ?? 15_000); // from the post to the off
+const LIVE_SPEED = Number(process.env.LIVE_SPEED ?? 0); // tests only: play the race faster than a screen would
+const LIVE_WAIT_TTL_MS = 8_000;   // a waiting player asks again every second or two
+const LIVE_RESULT_MS = 120_000;   // how long the finished race stays available to those who rode it
+const LIVE_LIMIT = 300;           // requests per minute: a poll a second, and the orders
+const liveWaiting = new Map();    // user id -> last time they asked
+const lives = new Map();          // room id -> the race being run
+const liveResults = new Map();    // room id -> the race just run
+const liveTraffic = new Map();
+function liveLimit(userId) {
+  const now = Date.now();
+  const recent = (liveTraffic.get(userId) ?? []).filter((t) => now - t < 60_000);
+  if (recent.length >= LIVE_LIMIT) throw httpError(429, "too many actions: wait a moment", "rate");
+  recent.push(now);
+  liveTraffic.set(userId, recent);
+}
+/** Is a human with a runner in this field waiting for the off? */
+function riderWaiting(room, now) {
+  const field = liveField(room.state);
+  return (room.state.players ?? []).some((userId) => {
+    if (now - (liveWaiting.get(userId) ?? 0) > LIVE_WAIT_TTL_MS) return false;
+    const stable = stableOf(room.state, userId);
+    return Boolean(stable) && field.some((entry) => entry.stable.id === stable.id);
+  });
+}
+const ridesOf = (live) => Object.fromEntries([...live.rides.values()].map((ride) => [ride.horseId, ride.inputs]));
+/** The race's own seconds elapsed (negative before the off), and the tick that is being run now. */
+function liveClock(live, now) {
+  const elapsed = ((now - live.startsAt) / 1000) * live.speed;
+  return { elapsed, tick: Math.max(0, Math.floor(elapsed * live.tickHz)) };
+}
+/** The race as it stands with the orders given so far, for one viewer. Run once per change. */
+function liveRaceFor(live, state, userId) {
+  const stable = stableOf(state, userId);
+  const rideKey = live.rides.get(userId)?.key ?? live.prep.cards.find((card) => stable && card.stableId === stable.id)?.key ?? null;
+  const cacheKey = `${userId}:${rideKey}`;
+  if (live.cache.version !== live.version) live.cache = { version: live.version, views: new Map(), end: null };
+  if (!live.cache.views.has(cacheKey)) {
+    const race = runLive(live.prep, { rides: ridesOf(live), viewer: stable?.id ?? null, rideKey });
+    live.cache.views.set(cacheKey, race);
+    live.cache.end = livePace(race).end;
+  }
+  return live.cache.views.get(cacheKey);
+}
+function liveEnd(live) {
+  if (live.cache.version !== live.version || live.cache.end === null) {
+    live.cache = { version: live.version, views: new Map(), end: livePace(runLive(live.prep, { rides: ridesOf(live) })).end };
+  }
+  return live.cache.end;
+}
+function liveAnswer(room, userId, now) {
+  const live = lives.get(room.id);
+  if (live) {
+    const clock = liveClock(live, now);
+    return {
+      phase: now < live.startsAt ? "countdown" : "running",
+      startsIn: Math.max(0, live.startsAt - now),
+      elapsed: Math.round(clock.elapsed * 1000) / 1000,
+      speed: live.speed,
+      race: liveRaceFor(live, room.state, userId),
+    };
+  }
+  const done = liveResults.get(room.id);
+  if (done && now - done.at < LIVE_RESULT_MS) {
+    const stable = stableOf(room.state, userId);
+    const rideKey = done.rides.get(userId)?.key ?? null;
+    done.views ??= new Map();
+    if (!done.views.has(userId)) done.views.set(userId, runLive(done.prep, { rides: ridesOf(done), viewer: stable?.id ?? null, rideKey }));
+    return { phase: "finished", race: done.views.get(userId), speed: done.speed, season: done.prep.season, meeting: done.prep.meeting };
+  }
+  const stable = stableOf(room.state, userId);
+  const draft = RACE_ENGINE && room.state.raceEngine !== RACE_ENGINE ? null : room.state;
+  return {
+    phase: "waiting",
+    closesIn: Math.max(0, room.closesAt - now),
+    countdown: LIVE_COUNTDOWN_MS,
+    possible: draft ? canPost(draft) : true,
+    mine: Boolean(stable) && liveField(room.state).some((entry) => entry.stable.id === stable.id),
+    season: room.state.season,
+    meeting: room.state.meeting ?? 1,
   };
 }
 
@@ -467,7 +568,7 @@ async function applyAuthoritative(userId, action) {
     // an online stable is permanent: its horses, balance and pedigrees are never wiped
     throw httpError(400, "online your stable is permanent — starting over is only in the offline demo", "permanent");
   }
-  if (["advance", "openWindow", "closeWindow"].includes(action.type)) {
+  if (["advance", "post", "openWindow", "closeWindow"].includes(action.type)) {
     throw httpError(400, "the meeting closes on the clock — enter your runners and wait", "clock");
   }
   const verdict = validateAction(room.state, userId, action);
@@ -531,6 +632,7 @@ async function buyAcrossRooms(buyerId, roomId, listingId) {
   if (!liveBuyer) throw httpError(404, "no room for this account", "noroom");
   assertRoomsWritable(liveSeller.id, liveBuyer.id);
   if (liveBuyer.id === liveSeller.id) throw httpError(400, "that lot is in your own room", "same");
+  if (postOf(liveSeller.state) || postOf(liveBuyer.state)) throw httpError(409, "the race is being run — wait for the finish", "post");
   // Work on copies: the live rooms change only after the sale is journaled (F1-06).
   const sellerRoom = structuredClone(liveSeller);
   const buyerRoom = structuredClone(liveBuyer);
@@ -967,6 +1069,53 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { race: { ...runExhibition(held.prep, { ride }), session: held.session } });
     }
 
+    // Waiting for the off, and watching the official race once it is. Asking is what says "I am
+    // here": a meeting goes to post only if a player with a runner asked in the last few seconds.
+    if (path === "/api/race/live" && req.method === "GET") {
+      const user = requireUser(req);
+      liveLimit(user.id);
+      const room = roomOf(user.id);
+      if (!room) throw httpError(404, "no room for this account", "noroom");
+      const now = Date.now();
+      liveWaiting.set(user.id, now);
+      return send(res, 200, liveAnswer(room, user.id, now));
+    }
+
+    // An order in the official race. The server decides when it was given: an order can only
+    // take effect from the tick being run now, never earlier, and each rider rides one runner.
+    if (path === "/api/race/live/order" && req.method === "POST") {
+      const user = requireUser(req);
+      liveLimit(user.id);
+      const body = await readBody(req);
+      const room = roomOf(user.id);
+      if (!room) throw httpError(404, "no room for this account", "noroom");
+      const live = lives.get(room.id);
+      const now = Date.now();
+      if (!live) throw httpError(409, "that race is over", "ride");
+      const stable = stableOf(room.state, user.id);
+      const cards = live.prep.cards.filter((card) => stable && card.stableId === stable.id);
+      const held = live.rides.get(user.id);
+      const card = held ? cards.find((row) => row.key === held.key) : cards.find((row) => row.key === body.key) ?? cards[0];
+      if (!card) throw httpError(400, "you can only ride your own runner", "ride");
+      const ride = held ?? { key: card.key, horseId: card.horseId, inputs: [] };
+      const clock = liveClock(live, now);
+      const last = ride.inputs.length ? ride.inputs[ride.inputs.length - 1].tick : -1;
+      const ahead = clock.tick + Math.ceil(3 * live.speed * live.tickHz); // nobody orders far into the future
+      // An order that arrives a moment late (the network, a busy phone) is given now, not lost:
+      // it takes effect at the tick being run. It can never take effect earlier than that.
+      const behind = clock.tick - Math.ceil(3 * live.speed * live.tickHz);
+      const fresh = cleanInputs(body.inputs)
+        .filter((row) => row.tick > last && row.tick >= behind && row.tick <= ahead)
+        .map((row) => ({ tick: Math.max(row.tick, clock.tick + 1), order: row.order }));
+      if (fresh.length && now >= live.startsAt) {
+        ride.inputs = cleanInputs([...ride.inputs, ...fresh]);
+        live.rides.set(user.id, ride);
+        live.version += 1;
+      }
+      liveWaiting.set(user.id, now);
+      return send(res, 200, liveAnswer(room, user.id, now));
+    }
+
     if (path === "/api/room" && req.method === "GET") {
       const user = requireUser(req);
       const room = roomOf(user.id);
@@ -1034,35 +1183,79 @@ const server = createServer(async (req, res) => {
   }
 });
 
+/** Save a turned room and make it the live one. Returns false (and stops writes) if the disk fails. */
+async function commitTurn(room, next) {
+  try {
+    await persistRoom(next);
+    rooms.set(room.id, next);
+    issueMints(next); // a foal born this turn becomes an intent, once — only after it is saved
+    return true;
+  } catch (error) {
+    // Disk may now hold either version; stop all writes until an operator reconciles.
+    storageFault = true;
+    console.error("turn save failed for", room.id, error.message);
+    return false;
+  }
+}
+
 /** The world turns here: a closed meeting is resolved by the server, for everyone in the room. */
 async function tick() {
   if (storageFault || maintenanceMode) return;
   const now = Date.now();
+  for (const [userId, at] of liveWaiting) if (now - at > 60_000) liveWaiting.delete(userId);
+  for (const [roomId, done] of liveResults) if (now - done.at > LIVE_RESULT_MS) liveResults.delete(roomId);
   for (const room of rooms.values()) {
-    if (room.closesAt > now || !humanSeats(room) || roomLocks.has(room.id)) continue;
+    if (roomLocks.has(room.id)) continue;
+    const live = lives.get(room.id);
+    // a race being run: nothing else happens to the room until the last runner is home
+    if (live) {
+      let over = true;
+      try { over = liveClock(live, now).elapsed >= liveEnd(live) + 1.5; } catch (error) { console.error("live race failed for", room.id, error.message); }
+      if (!over) continue;
+    } else if (room.closesAt > now || !humanSeats(room)) continue;
     roomLocks.add(room.id);
     let next;
     try {
       // runRound mutates what it is given: resolve a copy so a failed save leaves the room untouched.
       const draft = structuredClone(room.state);
       if (RACE_ENGINE) setRaceEngine(draft, RACE_ENGINE);
-      next = { ...room, state: runRound(draft, "The clock ran out —"), version: room.version + 1 };
+      // somebody with a runner is waiting for the off: the meeting goes to post instead of being settled
+      if (!live && !postOf(draft) && riderWaiting(room, now) && openPost(draft)) {
+        const posted = { ...room, state: draft, version: room.version + 1 };
+        const prep = prepareLive(draft);
+        const auto = runLive(prep);
+        const pace = livePace(auto);
+        if (await commitTurn(room, posted)) {
+          lives.set(room.id, {
+            prep,
+            startsAt: now + LIVE_COUNTDOWN_MS,
+            speed: LIVE_SPEED > 0 ? LIVE_SPEED : pace.speed,
+            tickHz: auto.tickHz,
+            rides: new Map(),
+            version: 0,
+            cache: { version: 0, views: new Map(), end: pace.end },
+          });
+        }
+        continue;
+      }
+      // the orders count only if the race they were given in is the one at the post
+      const rides = live && postOf(draft)?.seed === live.prep.seed ? ridesOf(live) : null;
+      next = { ...room, state: runRound(draft, live ? "The race is run —" : "The clock ran out —", { rides }), version: room.version + 1 };
       rearm(next);
     } catch (error) {
       console.error("turn failed for", room.id, error.message);
+      lives.delete(room.id);
       rearm(room);
-      roomLocks.delete(room.id);
       continue;
+    } finally {
+      if (!next) roomLocks.delete(room.id);
     }
     try {
-      await persistRoom(next);
-      rooms.set(room.id, next);
-      issueMints(next); // a foal born this turn becomes an intent, once — only after it is saved
-    } catch (error) {
-      // Disk may now hold either version; stop all writes until an operator reconciles.
-      storageFault = true;
-      console.error("turn save failed for", room.id, error.message);
+      if (await commitTurn(room, next) && live) {
+        liveResults.set(room.id, { at: Date.now(), prep: live.prep, rides: live.rides, speed: live.speed });
+      }
     } finally {
+      lives.delete(room.id);
       roomLocks.delete(room.id);
     }
   }

@@ -5,8 +5,8 @@ import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
 import { appearanceFor, coatSvg } from "./phenotype.js?v=0.33.0";
 import { paintCoat } from "./coat-portrait.js?v=0.38.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.62.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.62.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.63.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.63.0";
 
 import {
   applyAction,
@@ -1194,7 +1194,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.62.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.63.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2581,7 +2581,7 @@ async function shareHorse(horse, { tier = null, born = false, button = null } = 
   const online = /^https?:$/.test(location.protocol) && !/^(localhost|127\.|\[::1\])/.test(location.host);
   if (button) button.disabled = true;
   try {
-    const { shareCard } = await import("./share-card.js?v=0.62.0");
+    const { shareCard } = await import("./share-card.js?v=0.63.0");
     const outcome = await shareCard({
       name: horse.name,
       src: portraitOf(horse.lineage, horse.age),
@@ -2617,7 +2617,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.62.0");
+  recapModule ??= import("./recap.js?v=0.63.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3196,7 +3196,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.62.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.63.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -3382,6 +3382,17 @@ function renderNextStep(v) {
     ride.append(copy, go);
     box.append(ride);
   }
+  // The meeting itself can be ridden: wait for the off (online) or start it (offline demo).
+  const official = officialLabel(v);
+  if (official) {
+    const live = document.createElement("button");
+    live.type = "button";
+    live.className = "brass";
+    live.id = "nextstep-ride";
+    live.textContent = official;
+    live.setAttribute("data-ride-official", "");
+    box.append(live);
+  }
   // In a room the clock runs the meeting: the player gets a countdown, not a button.
   const clockRunsIt = Boolean(v.room) && step.action?.type === "advance";
   if (step.action && !clockRunsIt) {
@@ -3533,6 +3544,7 @@ function draw() {
   el("entry-fee").textContent = nf(v.entryFee);
   const advanceButton = el("advance");
   if (advanceButton) advanceButton.dataset.run = "1";
+  renderOfficialButton(v);
   if (advanceButton) advanceButton.textContent = `Run meeting ${nf(v.round ?? 1)} of ${nf(v.meetingsPerSeason ?? 1)}`;
   el("herd-count").textContent = nf(v.horses.filter((h) => !h.retired).length);
   el("straw-count").textContent = v.strawStorage ? `${nf(v.straws.length)} of ${nf(v.strawStorage)}` : nf(v.straws.length);
@@ -4628,6 +4640,209 @@ async function openLiveRace() {
     if (button) button.disabled = false;
   }
 }
+
+/* ------------------------------------------------------------------ the official race, live */
+
+/**
+ * Every meeting can be ridden for real (assets/race/live.js). Online, the player waits for the
+ * off: when the meeting's clock runs out with them waiting, the room sends it to post and runs
+ * the race on its own clock; the orders given are the ones the result is settled with. In the
+ * offline demo the player starts the meeting when they like, and the race is run in this tab.
+ */
+function officialLabel(v) {
+  if (!v?.liveRace) return null;
+  if (v.post) return v.cloud ? "The race is on: watch it" : "Ride this meeting live";
+  if (!v.liveRace.possible || !v.liveRace.mine) return null;
+  return v.cloud ? "Wait for the off and ride" : "Ride this meeting live";
+}
+function renderOfficialButton(v) {
+  const button = el("ride-official");
+  if (!button) return;
+  const label = officialLabel(v);
+  button.hidden = !label;
+  if (label) button.textContent = label;
+}
+
+let officialOpen = false;
+function officialStage() {
+  document.querySelectorAll(".race-stage").forEach((node) => node.remove());
+  const overlay = document.createElement("div");
+  overlay.className = "race-stage";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", "Corrida oficial ao vivo");
+  const host = document.createElement("div");
+  host.className = "race-stage-host";
+  overlay.append(host);
+  document.body.append(overlay);
+  document.body.classList.add("stage-open");
+  officialOpen = true;
+  return { overlay, host, remove: () => { overlay.remove(); document.body.classList.remove("stage-open"); officialOpen = false; } };
+}
+const mmss = (ms) => {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), sec = total % 60;
+  return h ? `${h} h ${String(m).padStart(2, "0")} min` : `${m}:${String(sec).padStart(2, "0")}`;
+};
+
+/** The offline demo: this tab owns the save, so it sends the meeting to post and runs the race. */
+async function rideOfficialOffline() {
+  const [{ prepareLive, runLive, livePace }, { SideRaceScene }] = await Promise.all([import("./race/live.js"), import("./race/side-scene.js")]);
+  if (!view?.post) act({ type: "post" });
+  const state = socket?.game?.state;
+  const prep = state ? prepareLive(state) : null;
+  if (!prep) throw new Error("a live race needs two to sixteen runners");
+  const viewer = state.stables.find((stable) => stable.player)?.id ?? null;
+  const first = runLive(prep, { viewer });
+  const mine = first.runners.find((row) => row.mine);
+  const rides = {};
+  const run = () => runLive(prep, { rides, viewer, rideKey: mine?.key ?? null });
+  const pace = livePace(first);
+  // ?livespeed=N plays the offline race faster (tests and previews; online the room owns the clock)
+  const fast = Number(new URLSearchParams(location.search).get("livespeed"));
+  if (fast > 0) pace.speed = fast;
+  let startsAt = Infinity; // five seconds at the gate, counted from when the course is on screen
+  const stage = officialStage();
+  let settled = false;
+  const settle = () => { if (!settled) { settled = true; act({ type: "advance", rides }); } };
+  const onKey = (event) => { if (event.key === "Escape") scene.close(); };
+  document.addEventListener("keydown", onKey);
+  const scene = new SideRaceScene(stage.host, run(), {
+    reducedMotion: REDUCED_MOTION,
+    sound: soundOn,
+    official: { speed: pace.speed, clock: () => ((performance.now() - startsAt) / 1000) * pace.speed, onFinish: settle },
+    ride: mine ? { key: mine.key, send: async (inputs) => { rides[mine.horseId] = inputs.map((row) => ({ tick: row.tick, order: row.order })); return run(); } } : null,
+    // leaving before the finish: the meeting is settled with the orders given so far
+    onClose: () => { settle(); stage.remove(); document.removeEventListener("keydown", onKey); },
+    onRideError: (error) => toast(translateMessage(error?.message ?? String(error)), true),
+  });
+  window.__studbookRace = { race: scene.data, scene, official: true };
+  if (mine) writeStore(RODE_KEY, "1");
+  scene.loaded.catch(() => {}).finally(() => {
+    if (!stage.overlay.isConnected) return;
+    startsAt = performance.now() + 5000;
+    scene.play();
+  });
+}
+
+/** Online: the waiting room, then the race on the room's clock. */
+async function rideOfficialOnline() {
+  const { SideRaceScene } = await import("./race/side-scene.js");
+  const stage = officialStage();
+  const refresh = () => send({ type: "join", playerId: playerId() });
+  let scene = null;
+  let timer = 0;
+  let closed = false;
+  let sync = null;      // { elapsed, at }: where the race was on the room's clock, and when we heard
+  let speed = 1;
+  let closesAt = null;
+  let sawRace = false;
+  let done = false;
+  const stop = () => { closed = true; clearTimeout(timer); clearInterval(countdown); document.removeEventListener("keydown", onKey); };
+  const leave = () => { stop(); stage.remove(); refresh(); };
+  const onKey = (event) => { if (event.key === "Escape") (scene ? scene.close() : leave()); };
+  document.addEventListener("keydown", onKey);
+
+  // the waiting room
+  const card = document.createElement("div");
+  card.className = "wait-card";
+  card.innerHTML =
+    `<p class="rs-eyebrow">Corrida oficial · ao vivo</p>` +
+    `<h2 id="wait-title">Aguardando a largada</h2>` +
+    `<p class="wait-clock" id="wait-clock" aria-live="off">—</p>` +
+    `<p class="wait-note" id="wait-note">Fique nesta tela: quando o relógio da reunião zerar, os corredores vão para a largada e você monta o seu cavalo. O resultado desta corrida é o que vale.</p>` +
+    `<p class="wait-small">Se você sair antes, a reunião é disputada no piloto automático, como sempre.</p>`;
+  const out = document.createElement("button");
+  out.type = "button";
+  out.className = "tiny";
+  out.id = "wait-leave";
+  out.textContent = "Sair da espera";
+  out.addEventListener("click", leave);
+  card.append(out);
+  stage.host.append(card);
+  const countdown = setInterval(() => {
+    const node = card.querySelector("#wait-clock");
+    if (node && closesAt !== null) node.textContent = mmss(closesAt - performance.now());
+  }, 250);
+
+  const clock = () => (sync ? sync.elapsed + ((performance.now() - sync.at) / 1000) * speed : -1);
+  const hear = (answer) => {
+    if (typeof answer.elapsed !== "number") return;
+    const heard = { elapsed: answer.elapsed, at: performance.now() };
+    // small differences are the network, not the race: keep the clock steady unless it has drifted
+    if (!sync || Math.abs(clock() - heard.elapsed) > 0.2 * speed) sync = heard;
+  };
+  const apply = (answer) => {
+    if (closed) return;
+    if (answer.phase === "waiting") {
+      if (sawRace) return leave(); // it finished while we were not looking
+      closesAt = performance.now() + answer.closesIn;
+      const note = card.querySelector("#wait-note");
+      if (!answer.mine) note.textContent = "Você não tem corredor inscrito nesta reunião. Inscreva um cavalo para montar a corrida.";
+      else if (!answer.possible) note.textContent = "Esta reunião ainda não tem corredores suficientes para uma corrida ao vivo.";
+      return;
+    }
+    sawRace = true;
+    speed = answer.speed ?? speed;
+    hear(answer);
+    if (!scene) {
+      clearInterval(countdown);
+      card.remove();
+      const mine = answer.race.runners.find((row) => row.mine);
+      const over = answer.phase === "finished";
+      if (over) sync = { elapsed: 1e9, at: performance.now() };
+      scene = new SideRaceScene(stage.host, answer.race, {
+        reducedMotion: REDUCED_MOTION,
+        sound: soundOn,
+        official: { speed, clock, onFinish: () => { refresh(); setTimeout(refresh, 2500); } },
+        ride: mine && !over ? {
+          key: mine.key,
+          send: (inputs) => cloudApi("/api/race/live/order", { method: "POST", token: tokenStore.get(), body: { key: mine.key, inputs } })
+            .then((reply) => { hear(reply); return reply.race; }),
+        } : null,
+        onClose: leave,
+        onRideError: (error) => toast(translateMessage(error?.message ?? String(error)), true),
+      });
+      window.__studbookRace = { race: answer.race, scene, official: true };
+      if (mine) writeStore(RODE_KEY, "1");
+      scene.loaded.catch(() => {}).finally(() => { if (stage.overlay.isConnected) scene.play(); });
+    } else if (answer.race.hash !== scene.data.hash) {
+      // another rider gave an order, or the room settled the race: what is on screen follows
+      scene.setData(answer.race);
+      if (!scene.playing) scene.showResult();
+    }
+    if (answer.phase === "finished") done = true; // settled: nothing more to hear
+  };
+  const poll = async () => {
+    if (closed) return;
+    try {
+      apply(await cloudApi("/api/race/live", { token: tokenStore.get() }));
+    } catch (error) {
+      if (error?.code === "offline" || error?.status === 401) { toast(translateMessage(error.message), true); return leave(); }
+    }
+    if (!closed && !done) timer = setTimeout(poll, scene ? 1000 : 1500);
+  };
+  poll();
+}
+
+async function openOfficialRace() {
+  if (officialOpen) return;
+  const button = el("ride-official");
+  if (button) button.disabled = true;
+  try {
+    await (CLOUD() ? rideOfficialOnline() : rideOfficialOffline());
+  } catch (error) {
+    document.querySelectorAll(".race-stage").forEach((node) => node.remove());
+    document.body.classList.remove("stage-open");
+    officialOpen = false;
+    toast(translateMessage(error.message ?? String(error)), true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+document.addEventListener("click", (event) => {
+  if (event.target.closest?.("[data-ride-official]")) openOfficialRace();
+});
 
 /** Errors arrive in English from the engine and server; the i18n layer owns their wording. */
 function translateMessage(message) {

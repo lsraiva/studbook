@@ -96,7 +96,7 @@ export class SideRaceScene extends RaceScene {
     super(host, data, options);
     this.stage.classList.add("side-view");
     this.dust = [];
-    this.flash = 0;
+    this.photoFlash = 0;
     this.sprites = new Map();
     this.loaded = Promise.all([load(SHEET), load(STAND)]).then(([sheet, stand]) => {
       const frames = sliceFrames(sheet);
@@ -165,11 +165,11 @@ export class SideRaceScene extends RaceScene {
     this.drawNearRail(ctx, toX, ppm, near);
 
     // the photo-finish flash as the leader reaches the post
-    if (this.leaderLeft <= 0 && !this.flashed && this.playing) { this.flashed = true; this.flash = 1; }
-    if (this.flash > 0) {
-      ctx.fillStyle = `rgba(255,255,255,${0.55 * this.flash})`;
+    if (this.leaderLeft <= 0 && !this.flashed && this.playing) { this.flashed = true; this.photoFlash = 1; }
+    if (this.photoFlash > 0) {
+      ctx.fillStyle = `rgba(255,255,255,${0.55 * this.photoFlash})`;
       ctx.fillRect(0, 0, this.w, this.h);
-      this.flash = Math.max(0, this.flash - 0.06);
+      this.photoFlash = Math.max(0, this.photoFlash - 0.06);
     }
     this.updateHud(runners);
   }

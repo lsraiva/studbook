@@ -44,6 +44,9 @@ export class RaceScene {
     // takes orders during the race. Each order re-runs the same deterministic race, so what
     // has been shown stays true and only what follows the order changes.
     this.ride = !this.reduced && options.ride && this.byKey.get(options.ride.key)?.mine ? options.ride : null;
+    // An official race (options.official = { clock(), speed, onFinish() }): time is the room's,
+    // never this screen's, so there is no pause, no second speed and no second go.
+    this.official = options.official ?? null;
     this.inputs = [];
     this.rideSeq = 0;
     this.original = data;
@@ -52,6 +55,7 @@ export class RaceScene {
     // a sprint plays near real time, a staying race is brought to under a minute;
     // a ridden race is slower still, so there is time to decide
     this.speed = this.ride ? Math.max(1.1, Math.min(2.2, this.raceEnd / 70)) : Math.max(1.4, Math.min(4, this.raceEnd / 48));
+    if (this.official?.speed) this.speed = this.official.speed;
     this.t = 0;
     this.playing = false;
     this.leaderKey = null;
@@ -72,7 +76,7 @@ export class RaceScene {
     this.stage = el("div", "rs-stage");
     this.canvas = el("canvas", "rs-canvas");
     this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", `Corrida de exibição: ${this.data.label}, ${this.data.distance} m`);
+    this.canvas.setAttribute("aria-label", `${this.official ? "Corrida oficial" : "Corrida de exibição"}: ${this.data.label}, ${this.data.distance} m`);
     const top = el("div", "rs-top");
     const title = el("div", "rs-title");
     const heading = el("strong");
@@ -80,7 +84,8 @@ export class RaceScene {
     const say = window.__studbookI18n?.translate ?? ((x) => x);
     heading.append(el("span", "", say(this.data.label)), el("span", "", ` · ${this.data.distance} m`));
     const riding = this.ride ? this.byKey.get(this.ride.key) : null;
-    title.append(el("span", "rs-eyebrow", riding ? `Exibição · você monta ${shortName(riding.name)}` : "Exibição · motor causal"), heading);
+    const kind = this.official ? "Corrida oficial" : "Exibição";
+    title.append(el("span", "rs-eyebrow", riding ? `${kind} · você monta ${shortName(riding.name)}` : this.official ? "Corrida oficial · ao vivo" : "Exibição · motor causal"), heading);
     this.clock = el("div", "rs-clock", "0.0 s");
     this.toGo = el("div", "rs-togo", `faltam ${this.data.distance} m`);
     const right = el("div", "rs-right");
@@ -119,6 +124,10 @@ export class RaceScene {
       if (this.audio.enabled && this.playing) this.audio.start({ bell: false });
     });
     controls.append(this.playBtn, this.fastBtn, this.soundBtn, skip, close);
+    if (this.official) {
+      for (const button of [this.playBtn, this.fastBtn, skip]) button.hidden = true;
+      this.stage.classList.add("official");
+    }
     this.resultBox = el("div", "rs-result");
     this.resultBox.hidden = true;
     this.stage.append(this.canvas, top, this.board, this.call, controls, this.resultBox);
@@ -236,6 +245,7 @@ export class RaceScene {
   /** One order from the rider, effective a moment ahead of what is on screen. */
   order(type) {
     if (!this.ride || !this.playing) return;
+    if (this.official && this.official.clock() < 0) return this.flash(type, "aguarde a largada");
     const done = this.finishTime.get(this.ride.key);
     if (done !== undefined && this.t >= done) return;
     const lane = type === "in" || type === "out";
@@ -253,10 +263,12 @@ export class RaceScene {
       .then((race) => {
         if (seq !== this.rideSeq || !race) return; // a later order already answered for this one
         this.setData(race);
-        const receipt = (race.ride?.receipts ?? []).filter((row) => row.tick === tick && row.order === type).pop();
+        // an official race may take the order a tick or two later than asked (the room's clock rules)
+        const receipt = (race.ride?.receipts ?? []).filter((row) => row.order === type && (this.official ? row.tick >= tick : row.tick === tick)).pop();
+        if (receipt) input.tick = receipt.tick;
         const cd = race.ride?.cooldowns ?? { hold: 1, push: 1, kick: 4, lane: 1 };
         if (receipt?.ok) {
-          const at = tick / hz;
+          const at = input.tick / hz;
           if (lane) this.cool.lane = at + cd.lane;
           else {
             this.cool.tactic = at + (cd[type] ?? 1);
@@ -321,7 +333,43 @@ export class RaceScene {
 
   /* ---------- playback ---------- */
 
+  /** The official race: every frame asks the room's clock where the race is. */
+  playOfficial() {
+    this.resultBox.hidden = true;
+    this.call.hidden = false;
+    this.cam = null;
+    this.playing = true;
+    let started = false;
+    let said = null;
+    let last = 0;
+    let drawn = false;
+    const step = (now) => {
+      if (!this.playing) return;
+      if (now - last < 31) { this.raf = requestAnimationFrame(step); return; }
+      last = now;
+      const at = this.official.clock();
+      if (at < 0) {
+        this.t = 0;
+        const left = Number.isFinite(at) ? Math.ceil(-at / this.speed) : 5;
+        if (left !== said) { said = left; this.say(`Largada em ${left} s`); }
+      } else {
+        if (!started) { started = true; this.audio.start({ bell: true }); this.say("Foi dada a largada!"); }
+        this.t = at;
+      }
+      // with reduced motion the race is not animated: the gate is shown, then the result
+      if (!this.reduced || !drawn) { this.draw(); drawn = true; }
+      if (started) {
+        const excitement = Math.max(0, Math.min(1, 1 - (this.leaderLeft ?? this.data.distance) / 450));
+        this.audio.update({ pace: this.speed / 1.6, excitement, field: this.data.runners.length });
+        if (this.t >= this.raceEnd + 1.2) return this.finish();
+      }
+      this.raf = requestAnimationFrame(step);
+    };
+    this.raf = requestAnimationFrame(step);
+  }
+
   play() {
+    if (this.official) return this.playOfficial();
     if (this.reduced) return this.finish();
     if (this.t >= this.raceEnd + 2) this.t = 0;
     this.resultBox.hidden = true;
@@ -366,6 +414,7 @@ export class RaceScene {
     this.showResult();
     this.audio.cheer();
     this.playBtn.textContent = "Assistir de novo";
+    if (this.official && !this.settled) { this.settled = true; this.official.onFinish?.(); }
   }
 
   close() {
@@ -639,7 +688,7 @@ export class RaceScene {
     this.say(this.data.deadHeat ? "Empate na foto de chegada!" : `${winner?.name} vence!`);
     const box = this.resultBox;
     box.replaceChildren();
-    box.append(el("p", "rs-eyebrow", this.data.deadHeat ? "Foto de chegada · empate" : "Resultado"));
+    box.append(el("p", "rs-eyebrow", this.data.deadHeat ? "Foto de chegada · empate" : this.official ? "Resultado oficial" : "Resultado"));
     box.append(el("h3", "", `${winner?.name} vence`));
     const list = el("ol", "rs-podium");
     const first = this.data.placings[0].time;
@@ -664,14 +713,23 @@ export class RaceScene {
         );
         line.classList.toggle("better", better);
       } else if (mine) {
-        line.append(el("b", "", `${name} chegou em ${mine.position}.º no piloto automático`), el("span", "", " · monte de novo e dê as suas ordens"));
+        line.append(el("b", "", `${name} chegou em ${mine.position}.º no piloto automático`), el("span", "", this.official ? " · na próxima reunião, dê as suas ordens" : " · monte de novo e dê as suas ordens"));
       }
-      const again = el("button", "brass", "Montar de novo");
-      again.type = "button";
-      again.addEventListener("click", () => this.rideAgain());
-      box.append(line, again);
+      box.append(line);
+      if (!this.official) {
+        const again = el("button", "brass", "Montar de novo");
+        again.type = "button";
+        again.addEventListener("click", () => this.rideAgain());
+        box.append(again);
+      }
     }
-    box.append(el("p", "rs-note", "Exibição: simulada pelo motor causal, não altera resultados, saldo nem histórico."));
+    if (this.official) {
+      box.append(el("p", "rs-note", "Corrida oficial: este resultado decidiu a reunião, os prêmios e o histórico."));
+      const done = el("button", "brass rs-done", "Ver o resultado no haras");
+      done.type = "button";
+      done.addEventListener("click", () => this.close());
+      box.append(done);
+    } else box.append(el("p", "rs-note", "Exibição: simulada pelo motor causal, não altera resultados, saldo nem histórico."));
     box.hidden = false;
     this.call.hidden = true;
   }

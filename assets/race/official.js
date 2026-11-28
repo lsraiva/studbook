@@ -41,14 +41,29 @@ export function seedFrom(draw) {
   return hex;
 }
 
+/** Orders a rider may give, and how many one ride may carry (a race is a few hundred ticks). */
+export const RIDE_ORDERS = Object.freeze(["hold", "push", "kick", "out", "in"]);
+export const RIDE_MAX_INPUTS = 120;
+
+/** One rider's orders, cleaned: known orders, whole ticks, in range, in order of time, capped. */
+export function cleanInputs(inputs) {
+  return (Array.isArray(inputs) ? inputs : [])
+    .map((row) => (Array.isArray(row) ? { tick: row[0], order: row[1] } : row))
+    .filter((row) => row && Number.isInteger(row.tick) && row.tick >= 0 && row.tick < 20000 && RIDE_ORDERS.includes(row.order))
+    .slice(0, RIDE_MAX_INPUTS)
+    .map((row) => ({ tick: row.tick, order: row.order }))
+    .sort((x, y) => x.tick - y.tick);
+}
+
 /**
- * @param {object} o
- *  - runners: [{ id, traits: {speed, stamina, accel, recovery, temperament, soundness}, tactic }]
- *  - condition: the meeting's going key (sprint, mile, …)
- *  - seed: 128-bit hex
- * @returns {{ order: string[], times: Record<string, number|null>, dnf: string[], record: object }}
+ * Everything runRace needs for one official race, built one way only. The result that pays and
+ * the race a player watches and rides (assets/race/live.js) both come through here, so they
+ * cannot differ: same keys, same course, same seed, same hand-over from stable to rider.
+ *
+ * `rides` maps a horse id to its rider's orders. A ridden horse is ridden by its stable's
+ * style until the first order, and from that tick by the rider alone.
  */
-export function officialRace({ runners, condition, seed, params = RACE_PARAMS }) {
+export function raceSetup({ runners, condition, seed, rides = null }) {
   if (!Array.isArray(runners) || runners.length < MIN_RUNNERS || runners.length > MAX_RUNNERS) {
     throw new Error(`the causal engine runs ${MIN_RUNNERS}–${MAX_RUNNERS} runners`);
   }
@@ -59,8 +74,27 @@ export function officialRace({ runners, condition, seed, params = RACE_PARAMS })
   const idOf = new Map(sorted.map((runner) => [keyOf.get(runner.id), runner.id]));
   const policies = {};
   for (const runner of sorted) policies[keyOf.get(runner.id)] = BOTS[STYLE_FOR[runner.tactic] ?? "stalker"];
-  const result = runRace(
-    {
+  const inputs = [];
+  const ridden = {};
+  for (const runner of sorted) {
+    const orders = rides && Object.prototype.hasOwnProperty.call(rides, runner.id) ? cleanInputs(rides[runner.id]) : [];
+    if (!orders.length) continue;
+    const key = keyOf.get(runner.id);
+    const handover = orders[0].tick;
+    const auto = policies[key];
+    policies[key] = (view) => (view.tick >= handover ? null : auto(view));
+    for (const row of orders) inputs.push({ tick: row.tick, key, order: row.order });
+    ridden[runner.id] = orders.map((row) => [row.tick, row.order]);
+  }
+  return {
+    course,
+    sorted,
+    keyOf,
+    idOf,
+    policies,
+    inputs,
+    ridden,
+    spec: {
       distance: course.distance,
       going: course.going,
       lanes: Math.max(8, sorted.length + 2),
@@ -68,8 +102,20 @@ export function officialRace({ runners, condition, seed, params = RACE_PARAMS })
       seed,
       runners: sorted.map((runner) => ({ key: keyOf.get(runner.id), traits: runner.traits })),
     },
-    { policies, params },
-  );
+  };
+}
+
+/**
+ * @param {object} o
+ *  - runners: [{ id, traits: {speed, stamina, accel, recovery, temperament, soundness}, tactic }]
+ *  - condition: the meeting's going key (sprint, mile, …)
+ *  - seed: 128-bit hex
+ *  - rides: optional { [horseId]: [{ tick, order }] }, the orders riders gave in the live race
+ * @returns {{ order: string[], times: Record<string, number|null>, dnf: string[], record: object }}
+ */
+export function officialRace({ runners, condition, seed, rides = null, params = RACE_PARAMS }) {
+  const { course, sorted, idOf, policies, inputs, ridden, spec } = raceSetup({ runners, condition, seed, rides });
+  const result = runRace(spec, { policies, inputs, params });
   const times = {};
   for (const runner of sorted) times[runner.id] = null;
   for (const placing of result.placings) times[idOf.get(placing.key)] = placing.time;
@@ -96,6 +142,8 @@ export function officialRace({ runners, condition, seed, params = RACE_PARAMS })
       distance: course.distance,
       going: course.going,
       deadHeat: result.deadHeat,
+      // the orders riders gave, so the very race can be run again: { horseId: [[tick, order]] }
+      ...(Object.keys(ridden).length ? { rides: ridden } : {}),
     },
   };
 }

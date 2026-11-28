@@ -299,6 +299,9 @@ const DICT = new Map(Object.entries({
   "above the field": "acima do campo",
   "near elite": "perto da elite",
   "nothing extra": "nada extra",
+  "Ride this meeting live": "Montar esta reunião ao vivo",
+  "Wait for the off and ride": "Aguardar a largada e montar",
+  "The race is on: watch it": "A corrida está acontecendo: assistir",
   "first odds: still being worked out, they sharpen in a few seconds": "primeiras cotações: ainda em cálculo, ficam mais precisas em alguns segundos",
   "Eight coats by four face markings. A place is filled by the first horse of your yard to wear it: one you bred, at any time, or one you hold now.": "Oito pelagens por quatro marcas de cara. Cada lugar é preenchido pelo primeiro cavalo do seu haras com aquela combinação: um que você criou, em qualquer época, ou um que está com você agora.",
   "What your yard has done so far, and what is still ahead of it.": "O que o seu haras já fez, e o que ainda tem pela frente.",
@@ -571,8 +574,10 @@ function lateGame(text) {
     const inner = lateGame(m[2]);
     if (inner) return `T${m[1]} · ${inner}`;
   }
-  m = text.match(/^(?:(The clock ran out) — )?Meeting (\d+) of (\d+) is run\. Entries for meeting (\d+) are open — up to three runners\.$/);
-  if (m) return `${m[1] ? "O relógio acabou — " : ""}Reunião ${m[2]} de ${m[3]} disputada. Inscrições abertas para a reunião ${m[4]} — até três corredores.`;
+  m = text.match(/^Meeting (\d+) of (\d+): the runners are at the post\.$/);
+  if (m) return `Reunião ${m[1]} de ${m[2]}: os corredores estão na largada.`;
+  m = text.match(/^(?:(The clock ran out|The race is run) — )?Meeting (\d+) of (\d+) is run\. Entries for meeting (\d+) are open — up to three runners\.$/);
+  if (m) return `${m[1] === "The race is run" ? "Corrida disputada ao vivo — " : m[1] ? "O relógio acabou — " : ""}Reunião ${m[2]} de ${m[3]} disputada. Inscrições abertas para a reunião ${m[4]} — até três corredores.`;
   m = text.match(/^(.+) finished (\d+) of (\d+) in the (\w+), (?:([\d.]+) s behind|did not finish) — (.+)\.$/);
   if (m) {
     const c = m[6];
@@ -776,6 +781,11 @@ const ERROR_MAP = new Map(Object.entries({
   "sign in again": "Entre novamente.",
   "that session expired — sign in again": "Sua sessão expirou. Entre novamente.",
   "the meeting closes on the clock — enter your runners and wait": "A reunião fecha no relógio: inscreva seus corredores e aguarde.",
+  "the race is being run — wait for the finish": "A corrida está acontecendo: aguarde a chegada.",
+  "that race is over": "Essa corrida já terminou.",
+  "a live race needs two to sixteen runners": "Uma corrida ao vivo precisa de dois a dezesseis corredores.",
+  "enter a runner to ride the meeting": "Inscreva um corredor para montar a reunião.",
+  "this game does not run its races live": "Este jogo não disputa as corridas ao vivo.",
   "the entries window is still open": "A janela de inscrições ainda está aberta.",
   "too many actions: wait a moment": "Muitas ações em pouco tempo. Aguarde um instante.",
   "too many attempts: try again later": "Muitas tentativas. Tente novamente mais tarde.",

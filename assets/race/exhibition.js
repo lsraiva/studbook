@@ -10,7 +10,7 @@ import { horseById, traitsOf, RACE_AGE, CONDITION_LABELS } from "../engine.js";
 import { appearanceFor } from "../phenotype.js";
 import { runRace, BOTS, ENGINE_VERSION, RACE_PARAMS } from "./causal.js";
 import { bendsFor } from "./track.js";
-import { COURSE_FOR, STYLE_FOR } from "./official.js";
+import { COURSE_FOR, STYLE_FOR, RIDE_ORDERS, RIDE_MAX_INPUTS } from "./official.js";
 
 export { COURSE_FOR } from "./official.js"; // one course table for exhibitions and official results
 
@@ -27,9 +27,7 @@ export function declaredField(state) {
   return field;
 }
 
-/** Orders a rider may give, and how many one ride may carry (a race is a few hundred ticks). */
-export const RIDE_ORDERS = Object.freeze(["hold", "push", "kick", "out", "in"]);
-export const RIDE_MAX_INPUTS = 120;
+export { RIDE_ORDERS, RIDE_MAX_INPUTS } from "./official.js"; // one set of orders for every race
 
 /**
  * Everything needed to run (and re-run) one exhibition: the field as it stood, with its traits.

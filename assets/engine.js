@@ -1447,6 +1447,14 @@ function validateAction(state, playerId, action) {
   if (!stable) return { ok: false, error: "take a seat first" };
 
   if (type === "advance") return { ok: true };
+  // the runners are at the post: the field is closed and the room waits for the finish
+  if (postOf(state)) return { ok: false, error: "the race is being run — wait for the finish" };
+  if (type === "post") {
+    if (state.raceEngine !== "causal") return { ok: false, error: "this game does not run its races live" };
+    if (!canPost(state)) return { ok: false, error: "a live race needs two to sixteen runners" };
+    if (!liveField(state).some((entry) => entry.stable.id === stable.id)) return { ok: false, error: "enter a runner to ride the meeting" };
+    return { ok: true };
+  }
 
   if (type === "nameStable") {
     const name = String(action.name ?? "").trim().replace(/\s+/g, " ");
@@ -2039,10 +2047,20 @@ function applyAction(state, playerId, action) {
     return next;
   }
 
+  if (action.type === "post") {
+    openPost(next);
+    return next;
+  }
+
   if (action.type === "advance") {
     // running it by hand supersedes any clock that is open
     next.clock = null;
-    return runRound(next, "");
+    // the orders the player gave in the live race, for their own runners only
+    const rides = {};
+    if (postOf(next) && action.rides && typeof action.rides === "object") {
+      for (const id of stable.horses) if (Object.prototype.hasOwnProperty.call(action.rides, id)) rides[id] = action.rides[id];
+    }
+    return runRound(next, "", { rides });
   }
 
   if (action.type === "nameStable") {
@@ -2134,9 +2152,53 @@ function setRaceEngine(state, name) {
   return state;
 }
 
-function runRound(state, why) {
+/**
+ * Official races, live. A meeting "goes to post" before it is run: the seed of its race is drawn
+ * and kept, the field is closed, and for the length of the race nothing else in the room moves.
+ * Riders give their orders against that race (assets/race/live.js shows it), and runRound then
+ * settles the meeting from the same seed with those orders. A meeting that never goes to post is
+ * run as before, every runner under its stable's instruction.
+ */
+function liveField(state) {
+  const field = [];
+  for (const stable of state.stables ?? []) {
+    for (const horseId of (stable.entries ?? []).slice(0, 3)) {
+      const horse = horseById(state, horseId);
+      if (!horse || horse.retired || horse.age < RACE_AGE) continue;
+      field.push({ horse, stable, tactic: (stable.tactics && stable.tactics[horse.id]) || "steady" });
+    }
+  }
+  return field;
+}
+/** The post of the meeting about to be run, or null (a post left over from another meeting is void). */
+function postOf(state) {
+  const post = state.post;
+  return post && post.season === state.season && post.meeting === (state.meeting ?? 1) ? post : null;
+}
+/** Can this meeting be run live? Only the causal race can be ridden, and it runs 2 to 16. */
+function canPost(state) {
+  if (state.raceEngine !== "causal" || postOf(state)) return false;
+  const n = liveField(state).length;
+  return n >= MIN_RUNNERS && n <= MAX_RUNNERS;
+}
+/** Send the meeting to post. Mutates `state`; returns whether it went. */
+function openPost(state) {
+  if (!canPost(state)) return false;
+  setCondition(state);
+  const field = liveField(state);
+  state.post = {
+    season: state.season,
+    meeting: state.meeting ?? 1,
+    seed: raceSeedFrom(() => rollValue(state)),
+    field: field.map((entry) => `${entry.horse.id}:${entry.tactic}`).sort().join("|"),
+  };
+  log(state, `Meeting ${state.post.meeting} of ${MEETINGS_PER_SEASON}: the runners are at the post.`, "race");
+  return true;
+}
+
+function runRound(state, why, { rides = null } = {}) {
   const meeting = state.meeting ?? 1;
-  runMeeting(state);
+  runMeeting(state, { rides });
   if (meeting >= MEETINGS_PER_SEASON) return runTurnover(state);
   state.meeting = meeting + 1;
   // The field for the NEXT meeting is declared here, at the end of this one. That is the whole
@@ -2157,7 +2219,10 @@ function runRound(state, why) {
 }
 
 /** One meeting: who runs, how they finish, who is paid. No bills, no ageing. */
-function runMeeting(state) {
+function runMeeting(state, { rides = null } = {}) {
+  // a meeting that went to post (openPost) is run from the seed fixed there, with its riders' orders
+  const post = postOf(state);
+  state.post = null;
   // The going is per meeting now, so this is where it is fixed.
   setCondition(state);
   const condition = state.condition;
@@ -2209,10 +2274,14 @@ function runMeeting(state) {
     // is still computed (it drives the pace shapes and the cause notes) but no longer decides.
     let official = null;
     if (state.raceEngine === "causal" && entrants.length >= MIN_RUNNERS && entrants.length <= MAX_RUNNERS) {
-      const seed = raceSeedFrom(() => rollValue(state));
+      // Riders' orders were given against the race shown from the post's seed and field; if the
+      // field is not that one any more, they are orders for a race that is not being run.
+      const sameField = post && post.field === entrants.map((entry) => `${entry.horse.id}:${entry.tactic}`).sort().join("|");
+      const seed = post ? post.seed : raceSeedFrom(() => rollValue(state));
       official = officialRace({
         condition,
         seed,
+        rides: sameField ? rides : null,
         runners: entrants.map((entry) => ({ id: entry.horse.id, traits: traitsOf(entry.horse.genome), tactic: entry.tactic })),
       });
       const finishers = official.order;
@@ -3215,6 +3284,10 @@ function viewFor(state, playerId) {
     seasonReport: (stable && stable.seasonReport) || null,
     firsts: (stable && stable.firsts) || null,
     paddock: paddockOf(state),
+    // the meeting is at the post (its race is being run live); the seed never leaves the state
+    post: postOf(state) ? { season: state.post.season, meeting: state.post.meeting } : null,
+    // this meeting can be run live, and this stable has a runner to ride in it
+    liveRace: { possible: canPost(state) || Boolean(postOf(state)), mine: Boolean(stable && liveField(state).some((entry) => entry.stable.id === stable.id)) },
     // true while the field's causal odds are still being worked out; ask again and they sharpen
     oddsPending: fieldOdds(state, { peek: true }).pending,
     starterOffer: {
@@ -3267,6 +3340,10 @@ function viewFor(state, playerId) {
 // a game the rules no longer describe. Bump this whenever the starting shape changes.
 
 export {
+  openPost,
+  postOf,
+  canPost,
+  liveField,
   AI_ACTIVE_CAP,
   AI_STABLES,
   AI_STIPEND,
