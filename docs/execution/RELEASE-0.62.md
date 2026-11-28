@@ -1,6 +1,6 @@
 # Release 0.62.0 — ambient sound
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-28 to `studbook-luann` (gru), revision `3aebb718b83a2fd7a53076883b500bc4e2a3289c`. Pre-deploy backup `20261128T164617Z` (SHA256 `9cfbc99e…9a0b`, matched on the machine), restore tested: 14 accounts, 496 horses, 0 problems. Not yet listened to by a person.
 
 The last item of the gameplay roadmap: the place is heard.
 
