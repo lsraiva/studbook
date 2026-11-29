@@ -2996,6 +2996,8 @@ function viewFor(state, playerId) {
       sireName: horse.sire ? horseById(state, horse.sire)?.name ?? null : null,
       damName: horse.dam ? horseById(state, horse.dam)?.name ?? null : null,
       bornTier: horse.bornTier ?? null,
+      // public: the season it was foaled in (its age already tells it); the official card prints it
+      bornSeason: horse.bornSeason ?? 0,
       soulbound: Boolean(horse.soulbound),
       retired: horse.retired,
       entered: Boolean(stable && stable.entries.includes(horse.id)),

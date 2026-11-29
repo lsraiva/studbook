@@ -20,20 +20,39 @@ const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const WHITE = [255, 255, 255];
 const BLACK = [8, 6, 5];
 
+const WARM = [46, 34, 28];
+const ROAN_HAIR = [228, 220, 214];
+
 /** A three-stop ramp around a base colour: deep shadow, the colour itself, a sunlit sheen. */
-function ramp(base, t, sheen) {
-  const shadow = mix(BLACK, base, 0.22);
+function ramp(base, t, sheen, depth = 0.22, dark = BLACK) {
+  const shadow = mix(dark, base, depth);
   const light = mix(base, WHITE, sheen);
   return t < 0.5 ? mix(shadow, base, t / 0.5) : mix(base, light, (t - 0.5) / 0.5);
 }
 
-/** Pure pixel remap, exported for tests: RGBA in, RGBA out, same length. */
-export function remapPixels(data, bodyColor, maneColor) {
+/**
+ * Pure pixel remap, exported for tests: RGBA in, RGBA out, same length.
+ *
+ * The plates are bays, and a bay's midtones sit low. Laid straight onto a pale base they all
+ * landed near the base colour, and a grey or a cream looked like a plaster cast. Light coats
+ * therefore get a steeper curve (their midtones are darker than the base, strongest on grey,
+ * gentler on the palest creams), a warm dark instead of black in the shadows, and less of the
+ * white specular that made them look polished. Dark and mid coats are painted as before.
+ *
+ * `options.roan`: white hairs mixed through the body coat, which is what makes a roan a roan.
+ */
+export function remapPixels(data, bodyColor, maneColor, options = {}) {
   const body = hex(bodyColor);
   const mane = hex(maneColor);
   // light coats keep less contrast in the shadows; dark coats need more sheen to read
   const bodyLum = (0.2126 * body[0] + 0.7152 * body[1] + 0.0722 * body[2]) / 255;
   const sheen = bodyLum < 0.25 ? 0.42 : bodyLum > 0.6 ? 0.35 : 0.5;
+  const light = clamp01((bodyLum - 0.42) / 0.4);
+  const gamma = bodyLum <= 0.68 ? 1 + 1.1 * light : Math.max(1.22, 1 + 1.1 * light - ((bodyLum - 0.68) / 0.12) * 0.55);
+  const dark = mix(BLACK, WARM, Math.min(1, light * 1.4));
+  const depth = 0.22 - 0.1 * light;
+  const specular = 0.75 - 0.3 * light;
+  const roan = Boolean(options.roan);
   const out = new Uint8ClampedArray(data.length);
   for (let i = 0; i < data.length; i += 4) {
     const a = data[i + 3];
@@ -46,11 +65,17 @@ export function remapPixels(data, bodyColor, maneColor) {
     // mane and forelock: very dark, little colour
     const maneW = clamp01((0.2 - lum) / 0.12) * clamp01((0.6 - sat) / 0.35);
     const t = clamp01(lum / 0.62);
-    let colour = ramp(body, t, sheen);
+    let colour = ramp(body, light > 0 ? Math.pow(t, gamma) : t, sheen, depth, dark);
+    if (roan && maneW < 0.2) {
+      // a cheap, repeatable speckle: the same pixel is always a white hair or is not
+      let n = Math.imul(i + 374761393, 668265263) >>> 0;
+      n = (Math.imul(n ^ (n >>> 13), 1274126177) >>> 0) / 4294967296;
+      if (n > 0.52) colour = mix(colour, ROAN_HAIR, 0.5 * clamp01((lum - 0.06) / 0.1));
+    }
     if (maneW > 0) colour = mix(colour, ramp(mane, clamp01(lum / 0.22), 0.4), maneW);
     // specular highlights stay highlights on any coat
     const spec = clamp01((lum - 0.62) / 0.33);
-    if (spec > 0) colour = mix(colour, WHITE, spec * 0.75);
+    if (spec > 0) colour = mix(colour, WHITE, spec * specular);
     out[i] = colour[0];
     out[i + 1] = colour[1];
     out[i + 2] = colour[2];
@@ -156,7 +181,7 @@ function paintMarkings(ctx, w, h, appearance) {
 export function coatPortrait(src, appearance, maxWidth = 640) {
   // markings are drawn only on the 2026-11 plates; older plates have their own painted in
   const marks = /plate-/.test(src);
-  const key = `${src}|${appearance.bodyColor}|${appearance.maneColor}|${marks ? `${appearance.blaze}|${(appearance.sockLegs ?? []).join("")}` : ""}`;
+  const key = `${src}|${appearance.coat}|${appearance.bodyColor}|${appearance.maneColor}|${marks ? `${appearance.blaze}|${(appearance.sockLegs ?? []).join("")}` : ""}`;
   if (!cache.has(key)) {
     cache.set(key, load(src).then((img) => {
       const scale = Math.min(1, maxWidth / img.naturalWidth);
@@ -168,7 +193,7 @@ export function coatPortrait(src, appearance, maxWidth = 640) {
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(img, 0, 0, w, h);
       const frame = ctx.getImageData(0, 0, w, h);
-      frame.data.set(remapPixels(frame.data, appearance.bodyColor, appearance.maneColor));
+      frame.data.set(remapPixels(frame.data, appearance.bodyColor, appearance.maneColor, { roan: appearance.coat === "roan" }));
       ctx.putImageData(frame, 0, 0);
       if (marks) paintMarkings(ctx, w, h, appearance);
       return canvas.toDataURL("image/webp", 0.9);

@@ -328,6 +328,7 @@ const DICT = new Map(Object.entries({
   "the whole album": "álbum completo",
   "fill all 32 places": "preencher os 32 lugares",
   "share card": "compartilhar cartão",
+  "official card": "ficha oficial",
   "card saved as an image": "cartão salvo como imagem",
   "card shared": "cartão compartilhado",
   "could not draw the card": "não foi possível desenhar o cartão",
