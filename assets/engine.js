@@ -1,4 +1,5 @@
 import { officialRace, seedFrom as raceSeedFrom, MIN_RUNNERS, MAX_RUNNERS, SECONDS_PER_LENGTH } from "./race/official.js";
+import { lookGenesOf, inheritLook, lookCode, isLookGenes } from "./phenotype.js";
 // Studbook engine — pure rules over a plain state object. No DOM, no transport.
 // Everything here is deterministic: a seed plus a list of actions reproduces a season.
 
@@ -859,6 +860,23 @@ function makeHorse(state, genome, lineageId, sex, age, bornSeason, vigour = 0, s
   };
 }
 
+/**
+ * A foal's look: one allele from each parent at each look locus (assets/phenotype.js). The draw
+ * is seeded from the room's random stream as it stands, without advancing it: breeding outcomes
+ * that were decided before looks were inherited stay exactly what they were.
+ */
+function foalLook(state, foal, sire, mare) {
+  let seed = seedFrom(`look:${state.rng}:${foal.id}:${sire.id}:${mare.id}`);
+  const draw = () => { const step = nextRandom(seed); seed = step.state; return step.value; };
+  return inheritLook(lookGenesOf(sire), lookGenesOf(mare), draw);
+}
+/** What shows of every horse whose look is inherited, by id: all a page needs, no hidden allele. */
+function looksOf(state) {
+  const out = {};
+  for (const horse of [...(state.horses ?? []), ...(state.gone ?? [])]) if (isLookGenes(horse.look)) out[horse.id] = lookCode(horse.look);
+  return out;
+}
+
 function freshStable(state, stableId, name, playerId) {
   return {
     id: stableId,
@@ -1071,6 +1089,7 @@ function burnHorse(state, horse) {
         sex: horse.sex,
         lineage: horse.lineage,
         genome: horse.genome,
+        ...(isLookGenes(horse.look) ? { look: horse.look } : {}),
         sire: horse.sire ?? null,
         dam: horse.dam ?? null,
         bornSeason: horse.bornSeason ?? 0,
@@ -2725,6 +2744,7 @@ function runTurnover(state) {
         const vigour =
           vigourFor(sire, mare) + (FATE_VIGOUR[row.fate] ?? 0) + (row.elite ? SELECT_VIGOUR : 0);
         const foal = makeHorse(state, genome, lineage, sex, 0, state.season, vigour, sire.id, mare.id);
+        foal.look = foalLook(state, foal, sire, mare);
         foal.care = row.care;
         foal.owner = owner.id;
         state.horses.push(foal);
@@ -2811,6 +2831,7 @@ function aiPrepareSeason(state, stable) {
     const lineage = rollValue(state) < 0.5 ? sire.lineage : mare.lineage;
     const sex = rollValue(state) < 0.5 ? "M" : "F";
     const foal = makeHorse(state, genome, lineage, sex, 0, state.season, vigourFor(sire, mare), sire.id, mare.id);
+    foal.look = foalLook(state, foal, sire, mare);
     foal.owner = stable.id;
     state.horses.push(foal);
     stable.horses.push(foal.id);
@@ -3284,6 +3305,8 @@ function viewFor(state, playerId) {
     seasonReport: (stable && stable.seasonReport) || null,
     firsts: (stable && stable.firsts) || null,
     paddock: paddockOf(state),
+    // inherited looks, by horse id: what shows, never the genes
+    looks: looksOf(state),
     // the meeting is at the post (its race is being run live); the seed never leaves the state
     post: postOf(state) ? { season: state.post.season, meeting: state.post.meeting } : null,
     // this meeting can be run live, and this stable has a runner to ride in it

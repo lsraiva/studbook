@@ -14,9 +14,9 @@ const ok = (label, cond, extra = "") => {
 };
 
 /* ---------- 1. the space is 160 bits of a uint256 ---------- */
-ok("the core is 160 bits", CORE_BITS === 160n, `${CORE_BITS}`);
+ok("the core is 176 bits", CORE_BITS === 176n, `${CORE_BITS}`);
 ok("the fields are laid out low to high",
-  LAYOUT.map(([name]) => name).join(",") === "genome,lineage,sex,bornSeason,sireId,damId,rulesVersion");
+  LAYOUT.map(([name]) => name).join(",") === "genome,lineage,sex,bornSeason,sireId,damId,rulesVersion,look");
 ok("no two fields overlap", LAYOUT.every(([name], index) => {
   const { at } = OFFSETS[name];
   const previous = index === 0 ? null : OFFSETS[LAYOUT[index - 1][0]];
@@ -37,6 +37,10 @@ const VECTOR_CORE = 0x2000000220000000c0007010303f0f0ff00ffn;
 const VECTOR_CREATOR = 0x00000000000000000000000000000000000a11cen;
 
 ok("the fixed vector packs to the documented word", packCore(VECTOR) === VECTOR_CORE, "0x" + packCore(VECTOR).toString(16));
+// the look genes sit above the older fields: a word packed before they existed is unchanged
+ok("a horse with no look packs to the same word as before looks existed", packCore({ ...VECTOR, look: 0n }) === VECTOR_CORE);
+ok("the look vector packs to the documented word", packCore({ ...VECTOR, look: 0xB6E1n }) === 0xb6e10002000000220000000c0007010303f0f0ff00ffn, "0x" + packCore({ ...VECTOR, look: 0xB6E1n }).toString(16));
+ok("...and reads back", unpackCore(packCore({ ...VECTOR, look: 0xB6E1n })).look === 0xB6E1n);
 const back = unpackCore(VECTOR_CORE);
 ok("...and unpacks field for field",
   Object.entries(VECTOR).every(([key, value]) => back[key] === value),

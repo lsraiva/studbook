@@ -17,5 +17,14 @@ contract HorsePackedTest is Test {
         assertEq(HorsePacked.sireId(core), 12);
         assertEq(HorsePacked.damId(core), 34);
         assertEq(HorsePacked.rulesVersion(core), 2);
+        assertEq(HorsePacked.look(core), 0);
+    }
+
+    function testLookVector() public pure {
+        uint256 core = HorsePacked.packWithLook(0x3F0F0FF00FF, 3, 1, 7, 12, 34, 2, 0xB6E1);
+        assertEq(core, 0xb6e10002000000220000000c0007010303f0f0ff00ff);
+        assertEq(HorsePacked.look(core), 0xB6E1);
+        assertEq(HorsePacked.genome(core), 0x3F0F0FF00FF);
+        assertEq(HorsePacked.rulesVersion(core), 2);
     }
 }
