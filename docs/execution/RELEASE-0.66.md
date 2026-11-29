@@ -1,6 +1,6 @@
 # Release 0.66.0 — the official card
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-29 to `studbook-luann` (gru), revision `550c9ba483e65f9b4cad5830eea575c817b6a313`. Pre-deploy backup `20261129T143938Z` (SHA256 `bc459963…b63b`, matched on the machine), restore tested: 20 accounts, 636 horses, 0 problems. All 50 card art files answer 200 in production.
 
 Every horse now has one official picture, the **Registro oficial**: the same in the game, when shared, and (later) as the picture of its token. It replaces the share card of 0.58.
 
