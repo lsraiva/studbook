@@ -1,6 +1,6 @@
 # Release 0.65.0 — inherited looks
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-29 to `studbook-luann` (gru), revision `35ba8ea260f86ff975fe9762df898cdd25822b2a`. Pre-deploy backup `20261129T132537Z` (SHA256 `ff914ca6…9695`, matched on the machine), restore tested: 20 accounts, 628 horses, 0 problems. Probe of that copy with the new code: 19 rooms, 8,993 horses including the departed, 0 looks changed, 91 foals bred in the probe all inherited.
 
 Until now a horse's coat and markings were a hash of its id: a foal did not take after its parents, and the look could not be derived from what the token stores. From this release **the look is genetic**, and it is the foundation of the official picture of the NFT.
 
