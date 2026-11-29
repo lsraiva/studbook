@@ -18,6 +18,7 @@ HorseNFT (ERC-721)
   uint32  damId        // 0 = founder
   address creator      // the stable that bred it — royalties go here
   uint16  rulesVersion // the phenotype formula it was born under
+  uint16  look         // look genes (since 0.65): coatA, coatB, blaze, socks — 4 loci x 2 alleles x 2 bits
   bool    burned
 
 CoveringToken (ERC-1155)
@@ -27,6 +28,8 @@ CoveringToken (ERC-1155)
 
 Genome layout: `bit = locusIndex * 4 + alleleIndex * 2`, allele `0..3`. Loci are
 `trait0, trait1` for each of speed, stamina, accel, recovery, temperament, soundness.
+
+Look genes (`assets/phenotype.js`): `coatA` base colour by dominance (0 chestnut, 1 bay, 2 black, 3 grey); `coatB` recessive dilution (both alleles >= 2: palomino, buckskin, roan, cremello); `blaze` face marking by dominance (0 plain, 1 star, 2 stripe, 3 blaze); `socks` additive, four at most; mane side is the parity of the eight alleles. Layout: `bit = locusIndex * 4 + alleleIndex * 2`. The field sits at bits 160..175 of the core word, above `rulesVersion`, so words packed before it read the same with look 0. The official picture of a horse is a pure function of `lineage`, `bornSeason` and `look`: anyone can redraw it from the chain. A horse born before 0.65 has genes derived from the look its id always gave it (`legacyLook`), so its picture did not change.
 
 **Derived, never stored:** traits, note per going, `value`, `stakes`, inbreeding `F`, upkeep. Every
 one of those depends on the living population (`F` is measured against it), so they live in the

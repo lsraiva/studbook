@@ -32,6 +32,7 @@ import { writeJsonDurable, roomSnapshots, commitRoomTransfer, recoverRoomTransfe
 import { createWindowLimiter, clientAddress, sameCode } from "./auth-guard.mjs";
 import { prepareExhibition, runExhibition, cleanRide } from "../assets/race/exhibition.js";
 import { prepareLive, runLive, livePace, cleanInputs } from "../assets/race/live.js";
+import { lookGenesOf, packLook, lookCode, isLookGenes } from "../assets/phenotype.js";
 
 import {
   LOCI as LOCUS_ORDER,
@@ -199,7 +200,12 @@ function issueMints(room) {
       const horse = horseById(room.state, horseId);
       if (!horse) continue;
       const nullifier = nullifierOf(room, horse);
-      if (mints.has(nullifier)) continue;
+      if (mints.has(nullifier)) {
+        // an intent written before looks were part of the token learns its look here
+        const held = mints.get(nullifier);
+        if (held.look === undefined) held.look = packLook(lookGenesOf(horse));
+        continue;
+      }
       const address = users.get(stable.player)?.wallet ?? null;
       const intent = {
         nullifier,
@@ -210,6 +216,7 @@ function issueMints(room) {
         address: isAddress(address) ? address : null,
         bornSeason: horse.bornSeason ?? 0,
         genome: packGenome(horse.genome),
+        look: packLook(lookGenesOf(horse)), // coat, dilution, face marking, socks: 16 bits of the core word
         lineage: horse.lineage,
         sex: horse.sex === "F" ? 0 : 1,
         sireId: horse.sire ?? 0,
@@ -610,6 +617,9 @@ function catalogue() {
         lineage: horse?.lineage ?? sire?.lineage ?? null,
         age: horse?.age ?? null,
         value: horse?.value ?? sire?.value ?? null,
+        // an inherited look travels with the lot: what shows, never the genes
+        lookId: (horse ?? sire)?.id ?? null,
+        look: isLookGenes((horse ?? sire)?.look) ? lookCode((horse ?? sire).look) : null,
       });
     }
   }

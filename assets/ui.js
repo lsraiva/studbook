@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg } from "./phenotype.js?v=0.33.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.65.0";
 import { paintCoat } from "./coat-portrait.js?v=0.38.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.64.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.64.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.65.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.65.0";
 
 import {
   applyAction,
@@ -713,6 +713,7 @@ window.__studbookRoomWatch = { timer: () => roomTimer, mark: () => roomVersion }
 
 function onState(msg) {
   roomVersion = roomMark(msg);
+  setLooks(msg.view?.looks); // inherited coats and markings, before anything is drawn
   view = msg.view ? { ...msg.view, room: msg.room ?? msg.view.room ?? null, cloud: Boolean(msg.cloud ?? msg.view.cloud), account: msg.account ?? msg.view.account ?? null } : null;
   appReady();
   el("advance").hidden = Boolean(view?.cloud);
@@ -1226,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.64.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.65.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2232,6 +2233,7 @@ async function loadWorldMarket() {
     const out = await cloudApi("/api/market", {});
     const here = view?.room?.id;
     worldLots = (out.lots ?? []).filter((lot) => lot.roomId !== here);
+    setLooks(Object.fromEntries(worldLots.filter((lot) => lot.look && lot.lookId).map((lot) => [lot.lookId, lot.look])));
     worldError = null;
   } catch (error) {
     worldError = error.message;
@@ -2613,7 +2615,7 @@ async function shareHorse(horse, { tier = null, born = false, button = null } = 
   const online = /^https?:$/.test(location.protocol) && !/^(localhost|127\.|\[::1\])/.test(location.host);
   if (button) button.disabled = true;
   try {
-    const { shareCard } = await import("./share-card.js?v=0.64.0");
+    const { shareCard } = await import("./share-card.js?v=0.65.0");
     const outcome = await shareCard({
       name: horse.name,
       src: portraitOf(horse.lineage, horse.age),
@@ -2649,7 +2651,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.64.0");
+  recapModule ??= import("./recap.js?v=0.65.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3228,7 +3230,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.64.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.65.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {

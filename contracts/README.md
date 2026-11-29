@@ -5,7 +5,7 @@ layout in `assets/token.js`. **Unaudited — do not deploy with real value befor
 
 | File | What it is |
 |---|---|
-| `HorsePacked.sol` | the 160-bit core word: genome 48 · lineage 8 · sex 8 · bornSeason 16 · sireId 32 · damId 32 · rulesVersion 16 |
+| `HorsePacked.sol` | the 176-bit core word: genome 48 · lineage 8 · sex 8 · bornSeason 16 · sireId 32 · damId 32 · rulesVersion 16 · look 16 |
 | `HorseNFT.sol` | ERC-721 + EIP-2981. Server-only `mint` behind a nullifier and a monotonic nonce; `burn` keeps `coreOf` and `creatorOf` |
 | `CoveringToken.sol` | ERC-1155, one series per stallion per season (`id = sireId << 8 | vintage`), five a season, burned when used |
 | `HorseMarket.sol` | escrow listings for horses and coverings, seasonal decay with a floor, 5% rake, 2% royalty, settlement by server voucher |
