@@ -37,3 +37,17 @@
 - Cost: 64 credits. Two MAGI-2 takes (40) and one Seedance 2.5 480p draft (24) for comparison; the first MAGI-2 take was used and the Seedance draft was not finalised.
 - **Processing here:** the last second is blended frame by frame into the first, so the loop has no seam (wrap SSIM 0.983 against 0.990 between ordinary frames). Scaled to 1920 px wide and encoded as H.264 (CRF 23, 1.9 MB) and VP9 (CRF 36, 0.6 MB). No audio.
 - Same terms note as above.
+
+## Official card art (2026-11-28 and 2026-11-29)
+
+| Files | Source | Model |
+|---|---|---|
+| `reg-bust-l1.webp` … `reg-bust-l8.webp`, `reg-bust-foal.webp` | Higgsfield, owner's account | GPT Image 2.6, high, 2K, transparent, 4:5; head-and-shoulders portrait of each bloodline, using its `plate-*` as the subject reference and the L1 portrait as the pose reference. |
+| `reg-gallop-l1.webp` … `reg-gallop-l8.webp` | Higgsfield, owner's account | GPT Image 2.6, high, 2K, transparent, 3:2; each bloodline at full gallop, no rider. |
+| `reg-<pose>-<line>-marks.webp` (26 files) | Higgsfield, owner's account, then processed here | Seedream 5.5, 2K, transparent: an edit of each plate adding a full white blaze and four white stockings. Only the white the twin adds is kept (`tools/build-registry-art.py`). |
+| `reg-bg-sprint.webp` … `reg-bg-staying.webp` (7 files) | Higgsfield, owner's account | GPT Image 2.6, high, 2K, 4:5; an empty racecourse for each going. |
+
+- Cost: 11 credits (pilot, 6 images) and 76 credits (set, 44 images); no image was redone.
+- Processing here: `tools/build-registry-art.py` resizes the plates (880 px and 1120 px wide), registers each twin on its plate, keeps the white as a transparent layer, finds where the face mark and each leg's white are (`assets/registry-meta.js`), and crops the backgrounds to 1080 × 1350. The source PNGs are kept outside the repository.
+- Prompts: in `docs/execution/RELEASE-0.66.md`.
+- **Terms: these images are meant to become the picture of the horse token. Confirm, in the terms of the owner's Higgsfield plan and of each model provider, that this use (including sale) is allowed before any token with this picture is sold. Not confirmed yet.**

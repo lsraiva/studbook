@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.65.0";
-import { paintCoat } from "./coat-portrait.js?v=0.38.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.65.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.65.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.66.0";
+import { paintCoat } from "./coat-portrait.js?v=0.66.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.66.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.66.0";
 
 import {
   applyAction,
@@ -1189,10 +1189,10 @@ function openReveal(foal, v, progress) {
       const share = document.createElement("button");
       share.type = "button";
       share.setAttribute("data-share-card", foal.id);
-      share.textContent = "share card";
+      share.textContent = "official card";
       share.addEventListener("click", () => {
         const current = (view?.horses ?? []).find((horse) => horse.id === foal.id) ?? newborn;
-        shareHorse(current, { tier: foal.tier, born: true, button: share });
+        shareHorse(current, { button: share });
       });
       nameRow.append(share);
     }
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.65.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.66.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2593,49 +2593,123 @@ function renderRanking(v) {
 
 /** Clicking a horse should show the horse: a plate, the pedigree, the record, the decision. */
 /**
- * The shareable card (assets/share-card.js): this horse as a picture, drawn in the browser and
- * handed to the system share sheet, or saved as a PNG where there is none. The card's own words
- * are Portuguese, like the birth scene's.
+ * The official card (assets/registry-card.js): the one picture of a horse, composed by rule from
+ * its bloodline, its coat and its markings, on the racecourse its record fixes. It opens over the
+ * page; the player picks the pose and shares or saves it. Nothing is uploaded.
  */
-const BAND_BADGE = { stakes: "ELITE", "near elite": "PERTO DA ELITE" };
-async function shareHorse(horse, { tier = null, born = false, button = null } = {}) {
-  if (!horse) return;
-  const say = window.__studbookI18n?.translate ?? ((x) => x);
-  const look = appearanceFor(horse);
-  const raced = (horse.starts ?? 0) > 0;
-  const facts = raced
-    ? [["corridas", nf(horse.starts)], ["vitórias", nf(horse.wins ?? 0)], ["colocações", nf(horse.places ?? 0)]]
-    : [["idade", horse.age <= 0 ? "recém-nascido" : `${nf(horse.age)} ${horse.age === 1 ? "ano" : "anos"}`], ["sexo", horse.sex === "M" ? "macho" : "fêmea"], ["linhagem", String(horse.lineage ?? "—")]];
-  const eyebrow = born
-    ? `Nasceu na temporada ${nf(view?.season ?? 1)}`
-    : raced && horse.wins
-      ? `${nf(horse.wins)} ${horse.wins === 1 ? "vitória" : "vitórias"} em ${nf(horse.starts)} ${horse.starts === 1 ? "corrida" : "corridas"}`
-      : "Do meu haras";
-  const badge = tier ? String(say(tier)).toUpperCase() : BAND_BADGE[horse.stakes ? "stakes" : horse.band] ?? null;
-  const online = /^https?:$/.test(location.protocol) && !/^(localhost|127\.|\[::1\])/.test(location.host);
+const POSE_LABEL = { bust: "Retrato", stand: "Corpo inteiro", gallop: "Galope" };
+let registryOpen = false;
+async function shareHorse(horse, { button = null } = {}) {
+  if (!horse || registryOpen) return;
+  registryOpen = true;
   if (button) button.disabled = true;
-  try {
-    const { shareCard } = await import("./share-card.js?v=0.65.0");
-    const outcome = await shareCard({
-      name: horse.name,
-      src: portraitOf(horse.lineage, horse.age),
-      appearance: look,
-      coat: look.labelPt,
-      eyebrow,
-      line: horse.sireName || horse.damName ? `${horse.sireName ?? "fundador"} × ${horse.damName ?? "fundadora"}` : `Linha fundadora · ${horse.lineage ?? ""}`.replace(/ · $/, ""),
-      facts,
-      badge,
-      stable: view?.stable?.name ?? "",
-      host: online ? location.host : "",
-      shareText: `${horse.name} · ${view?.stable?.name ?? "Studbook"}`,
-    });
-    if (outcome === "saved") toast("card saved as an image");
-    if (outcome === "shared") toast("card shared");
-  } catch (error) {
-    toast(translateMessage(error?.message ?? String(error)), true);
-  } finally {
-    if (button) button.disabled = false;
+  const overlay = document.createElement("div");
+  overlay.className = "registry-stage";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", `Ficha oficial de ${horse.name}`);
+  overlay.setAttribute("data-no-i18n", "");
+  const frame = document.createElement("div");
+  frame.className = "registry-frame";
+  const picture = document.createElement("div");
+  picture.className = "registry-picture loading";
+  picture.setAttribute("aria-live", "polite");
+  picture.textContent = "Montando a ficha…";
+  const poses = document.createElement("div");
+  poses.className = "registry-poses";
+  poses.setAttribute("role", "group");
+  poses.setAttribute("aria-label", "Pose");
+  const actions = document.createElement("div");
+  actions.className = "registry-actions";
+  const share = document.createElement("button");
+  share.type = "button";
+  share.className = "brass";
+  share.id = "registry-share";
+  share.textContent = "Compartilhar";
+  share.disabled = true;
+  const shut = document.createElement("button");
+  shut.type = "button";
+  shut.id = "registry-close";
+  shut.textContent = "Fechar";
+  actions.append(share, shut);
+  const note = document.createElement("p");
+  note.className = "registry-note";
+  note.textContent = "A ficha é montada no seu aparelho a partir da linhagem, da pelagem e das marcas do cavalo. Nada é enviado.";
+  frame.append(picture, poses, actions, note);
+  overlay.append(frame);
+  document.body.append(overlay);
+
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+    registryOpen = false;
+    if (button) { button.disabled = false; button.focus?.(); }
+  };
+  const onKey = (event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } };
+  document.addEventListener("keydown", onKey, true);
+  shut.addEventListener("click", close);
+  overlay.addEventListener("click", (event) => { if (event.target === overlay) close(); });
+
+  let module = null;
+  let canvas = null;
+  let drawing = 0;
+  const champion = Boolean(horse.stakes) || (horse.stakesWins ?? 0) > 0;
+  const wins = horse.wins ?? 0;
+  const draw = async (pose) => {
+    const turn = (drawing += 1);
+    share.disabled = true;
+    picture.classList.add("loading");
+    for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
+    try {
+      module ??= await import("./registry-card.js?v=0.66.0");
+      const drawn = await module.drawRegistryCard({
+        horse,
+        appearance: appearanceFor(horse),
+        pose,
+        champion,
+        record: wins ? `${nf(wins)} ${wins === 1 ? "vitória" : "vitórias"}` : "",
+        season: view?.season ?? 1,
+      });
+      if (turn !== drawing || !overlay.isConnected) return;
+      canvas = drawn;
+      canvas.className = "registry-canvas";
+      canvas.setAttribute("role", "img");
+      canvas.setAttribute("aria-label", `Ficha oficial de ${horse.name}`);
+      picture.replaceChildren(canvas);
+      picture.classList.remove("loading");
+      share.disabled = false;
+      window.__studbookRegistry = { canvas, pose, horse: horse.id };
+    } catch (error) {
+      if (turn !== drawing) return;
+      picture.textContent = "Não foi possível montar a ficha agora.";
+      toast(translateMessage(error?.message ?? String(error)), true);
+    }
+  };
+  // a foal is not painted at a gallop
+  for (const pose of (horse.age ?? 2) < 2 ? ["bust", "stand"] : ["bust", "stand", "gallop"]) {
+    const pick = document.createElement("button");
+    pick.type = "button";
+    pick.className = "tiny";
+    pick.dataset.pose = pose;
+    pick.textContent = POSE_LABEL[pose];
+    pick.addEventListener("click", () => draw(pose));
+    poses.append(pick);
   }
+  share.addEventListener("click", async () => {
+    if (!canvas || !module) return;
+    share.disabled = true;
+    try {
+      const outcome = await module.shareRegistryCard(canvas, { name: horse.name, text: `${horse.name} · ${view?.stable?.name ?? "Studbook"}` });
+      if (outcome === "saved") toast("card saved as an image");
+      if (outcome === "shared") toast("card shared");
+    } catch (error) {
+      toast(translateMessage(error?.message ?? String(error)), true);
+    } finally {
+      share.disabled = false;
+    }
+  });
+  shut.focus();
+  await draw("bust");
 }
 
 /**
@@ -2651,7 +2725,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.65.0");
+  recapModule ??= import("./recap.js?v=0.66.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2894,7 +2968,7 @@ function openHorse(horseId) {
   share.type = "button";
   share.style.marginTop = "0.8rem";
   share.setAttribute("data-share-card", horse.id);
-  share.textContent = "share card";
+  share.textContent = "official card";
   share.addEventListener("click", () => shareHorse(horse, { button: share }));
   card.append(share);
 
@@ -3230,7 +3304,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.65.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.66.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
