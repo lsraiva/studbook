@@ -2858,7 +2858,10 @@ async function worldCall(path, body) {
   if (!change && asked !== worldEpoch) return worldData;
   if (change) worldEpoch += 1;
   worldData = out.world;
-  renderWorld();
+  // a look in the background must not redraw the panel under somebody's fingers: what was being
+  // typed in a field of it would be lost. The next look, or the change itself, draws it.
+  const typing = !change && document.activeElement?.matches?.("#world input, #world select");
+  if (!typing) renderWorld();
   return out.world;
 }
 function worldTick(v) {
