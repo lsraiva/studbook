@@ -24,15 +24,21 @@ test('with a runner entered the live race can be ridden: orders, energy, result'
   // let it run a moment, then take the reins
   await expect.poll(async () => parseFloat(await page.locator('.rs-clock').textContent()), { timeout: 20000 }).toBeGreaterThan(2);
   const before = await page.evaluate(() => window.__studbookRace.scene.data.hash);
-  await panel.locator('.rs-order-hold').click();
+  // a first order can be refused for a moment (the stable's own last order is still cooling):
+  // the button says so, and the rider asks again
+  for (let i = 0; i < 12; i += 1) {
+    if (await panel.locator('.rs-order-hold').isEnabled()) await panel.locator('.rs-order-hold').click();
+    await page.waitForTimeout(700);
+    if ((await panel.locator('.rs-ride-state').textContent()) === 'Você está montando') break;
+  }
   await expect(panel.locator('.rs-ride-state')).toHaveText('Você está montando', { timeout: 10000 });
   await expect(panel.locator('.rs-order-hold')).toHaveClass(/active/);
   const after = await page.evaluate(() => {
     const { scene } = window.__studbookRace;
-    return { hash: scene.data.hash, inputs: scene.inputs.length, receipts: scene.data.ride.receipts.length };
+    return { hash: scene.data.hash, inputs: scene.inputs.length, receipts: scene.data.ride.receipts.filter((r) => r.ok).length };
   });
   expect(after.hash).not.toBe(before); // the order changed what follows
-  expect(after).toMatchObject({ inputs: 1, receipts: 1 });
+  expect(after).toMatchObject({ inputs: 1, receipts: 1 }); // refused orders are dropped; the one taken stays
   // the energy gauge follows the ridden horse
   await expect.poll(async () => Number(await panel.locator('.rs-energy').getAttribute('aria-valuenow'))).toBeLessThanOrEqual(100);
   if (shots) { await page.waitForTimeout(1500); await page.screenshot({ path: `${shots}/ride.png` }); }

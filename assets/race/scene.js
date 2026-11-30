@@ -39,6 +39,7 @@ export class RaceScene {
     this.reduced = Boolean(options.reducedMotion);
     this.dt = data.snapshotEvery / data.tickHz; // seconds between frames
     this.byKey = new Map(data.runners.map((r) => [r.key, r]));
+    this.autoPlace = null;
     this.setData(data);
     // Riding (options.ride = { key, send(inputs) -> Promise<race> }): the player's own runner
     // takes orders during the race. Each order re-runs the same deterministic race, so what
@@ -50,11 +51,12 @@ export class RaceScene {
     this.inputs = [];
     this.rideSeq = 0;
     this.original = data;
-    this.autoPlace = data.placings.find((p) => p.key === this.ride?.key)?.position ?? null;
+    if (!this.open) this.autoPlace ??= data.placings.find((p) => p.key === this.ride?.key)?.position ?? null;
     this.cool = { tactic: 0, lane: 0 };
     // a sprint plays near real time, a staying race is brought to under a minute;
     // a ridden race is slower still, so there is time to decide
-    this.speed = this.ride ? Math.max(1.1, Math.min(2.2, this.raceEnd / 70)) : Math.max(1.4, Math.min(4, this.raceEnd / 48));
+    const length = Number.isFinite(this.raceEnd) ? this.raceEnd : 80;
+    this.speed = this.ride ? Math.max(1.1, Math.min(2.2, length / 70)) : Math.max(1.4, Math.min(4, length / 48));
     if (this.official?.speed) this.speed = this.official.speed;
     this.t = 0;
     this.playing = false;
@@ -68,7 +70,11 @@ export class RaceScene {
   setData(data) {
     this.data = data;
     this.finishTime = new Map(data.placings.map((p) => [p.key, p.time]));
-    this.raceEnd = Math.max(...data.placings.map((p) => p.time));
+    // an official race is told a few seconds at a time (data.complete === false): until the last
+    // runner is home nobody, this screen included, knows when or how it ends
+    this.open = data.complete === false;
+    this.raceEnd = this.open ? Infinity : Math.max(...data.placings.map((p) => p.time));
+    if (data.autoPlace) this.autoPlace = data.autoPlace;
   }
 
   build() {
