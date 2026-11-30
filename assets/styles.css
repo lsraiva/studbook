@@ -2108,7 +2108,10 @@
       /* a select is as wide as its longest option unless told otherwise: on a phone that pushed the page wide */
       .world-form label { flex: 1 1 12rem; max-width: 100%; }
       .world-form select { width: 100%; min-width: 0; }
-      #world { min-width: 0; }
+      #world { min-width: 0; overflow-wrap: anywhere; }
+      /* a long label on a button wraps instead of widening the page */
+      #world button { max-width: 100%; white-space: normal; }
+      .world-form > button { flex: 1 1 100%; }
       .world-owner input[name="rent"] { width: 6rem; }
       .world-form button, .world-owner button, .world-haras button, #world-grant { min-height: 44px; }
       .world-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }

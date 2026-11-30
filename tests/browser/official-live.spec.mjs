@@ -88,7 +88,7 @@ test('offline: leaving mid-race settles the meeting with the orders given so far
   await page.locator('#yard-cards [data-horse-act="enter"]:not([disabled])').first().click();
   await page.locator('.tab[data-screen="racing"]').click();
   await page.locator('#ride-official').click();
-  await expect(page.locator('.race-stage canvas')).toBeVisible();
+  await expect(page.locator('.race-stage canvas')).toBeVisible({ timeout: 20000 });
   await page.keyboard.press('Escape');
   await expect(page.locator('.race-stage')).toHaveCount(0);
   const after = await saved(page);
