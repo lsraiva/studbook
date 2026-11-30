@@ -15,6 +15,10 @@ primary_region = 'gru'
   # F0-02: official results are decided by the causal race. To go back, set 'legacy' and deploy:
   # removing the line does NOT switch rooms back, because each room remembers its engine.
   STUDBOOK_RACE_ENGINE = 'causal'
+  # Stage 2 of the monetization plan: the shared world (test token, haras, official league).
+  # Owner's decision of 2026-11-30. 'test' is the only value: the token has no value and lives in
+  # /data/world.json. To switch it off, remove this line and deploy; the file stays and is ignored.
+  STUDBOOK_WORLD = 'test'
 
 [[mounts]]
   source = 'studbook_data'

@@ -14,7 +14,8 @@
  *   - a haras is bought from a limited stock: 80% to the company, 20% to the prize pool.
  *
  * Every movement of the token goes through `move`, between named accounts: a player's id, or one
- * of "faucet", "burned", "treasury", "prizes", "company". Tokens are never created or destroyed
+ * of "faucet", "burned", "treasury", "prizes", "company", "stakes" (entry fees held until a league
+ * meeting is settled). Tokens are never created or destroyed
  * anywhere else, so the accounts always sum to zero (the faucet goes negative by what it gave).
  *
  * Pure: every function takes the world and returns a new one, or throws a WorldError the server
@@ -35,7 +36,7 @@ export const TIERS = Object.freeze({
   house: { stalls: 12, price: null },
   small: { stalls: 6, price: 3_000 },
 });
-export const SYSTEM_ACCOUNTS = Object.freeze(["faucet", "burned", "treasury", "prizes", "company"]);
+export const SYSTEM_ACCOUNTS = Object.freeze(["faucet", "burned", "treasury", "prizes", "company", "stakes"]);
 const DAY_MS = 86_400_000;
 
 export class WorldError extends Error {
@@ -44,7 +45,7 @@ export class WorldError extends Error {
     this.code = code;
   }
 }
-const refuse = (message, code) => { throw new WorldError(message, code); };
+export const refuse = (message, code) => { throw new WorldError(message, code); };
 
 /** A new world: the house's haras, and the first lot of small ones for sale. */
 export function freshWorld({ lot = 12 } = {}) {
@@ -59,7 +60,7 @@ const copy = (world) => structuredClone(world);
 const balanceOf = (world, account) => world.balances[account] ?? 0;
 
 /** Move tokens from one account to another, and write down what it was for. Mutates `world`. */
-function move(world, from, to, amount, kind, kindTo = kind) {
+export function move(world, from, to, amount, kind, kindTo = kind) {
   if (!Number.isInteger(amount) || amount < 0) refuse("an amount is a whole number of tokens", "amount");
   if (amount === 0) return;
   if (from !== "faucet" && balanceOf(world, from) < amount) refuse("not enough $STUD", "money");
