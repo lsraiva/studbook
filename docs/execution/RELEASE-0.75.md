@@ -1,6 +1,6 @@
 # Release 0.75.0 — trophies
 
-State: **not deployed** (branch `feat/trophies-20261201`).
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `13380dba310e77a27cc87ff3ae13ec043f167a08`. Pre-deploy backup `20261130T220033Z` (SHA256 `4441ebae…781c`, matched on the machine), restore tested: 24 accounts, 806 horses, 0 problems; the restored `world.json` loaded with the new rules, showed no trophy and no haras win, and its audit passed. After the deploy the world is as it was before it (20,000 minted, 0 emitted, 1,612 burned, 10 horses registered, audit true). No trophy has been earned in production yet.
 
 Seventh release of stage 2 of `docs/MONETIZATION-PLAN.md`, and its last piece: marks of what was done in the league, kept for good. Part of the world (`STUDBOOK_WORLD=test`). **A trophy moves no token and changes no horse.**
 
