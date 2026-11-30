@@ -1528,6 +1528,7 @@ const server = createServer(async (req, res) => {
       if (what === "grant") await worldChange((w) => World.grant(w, user.id));
       else if (what === "haras/buy") await worldChange((w) => World.buyHaras(w, user.id, String(body.harasId ?? "")));
       else if (what === "haras/rent") await worldChange((w) => World.setRent(w, user.id, String(body.harasId ?? ""), Number(body.rent)));
+      else if (what === "haras/cert") await worldChange((w) => World.setCert(w, user.id, String(body.harasId ?? ""), Number(body.fee)));
       else if (what === "haras/care") await worldChange((w) => World.setCare(w, user.id, String(body.harasId ?? ""), Number(body.fee)));
       else if (what === "haras/name") await worldChange((w) => World.nameHaras(w, user.id, String(body.harasId ?? ""), body.name));
       else if (what === "register") {
@@ -1537,6 +1538,14 @@ const server = createServer(async (req, res) => {
         if (!horse) throw httpError(400, "that is not your horse", "owner");
         if (horse.retired) throw httpError(400, "a retired horse cannot be registered for the league", "retired");
         await worldChange((w) => World.registerHorse(w, { userId: user.id, horseId: horse.id, horseName: horse.name, harasId: String(body.harasId ?? ""), now }));
+      } else if (what === "certify") {
+        const horse = keptHorse(user.id, String(body.horseId ?? ""));
+        if (!horse) throw httpError(400, "that is not your horse", "owner");
+        if (horse.retired || horse.age < 2) throw httpError(400, "that horse is not of an age to race", "age");
+        // the sheet is read from the horse as it is today: its rating, and the three courses it is best over
+        const courses = Object.entries(horse.conditions ?? {}).filter(([going]) => League.GOINGS.includes(going)).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([going, score]) => ({ going, score: Math.round(score * 100) / 100 }));
+        const sheet = { value: Math.round(horse.value * 100) / 100, class: League.classOf(horse.value), age: horse.age, courses };
+        await worldChange((w) => World.certify(w, { userId: user.id, horseId: horse.id, sheet, now }));
       } else if (what === "care") {
         const room = roomOf(user.id);
         const stable = room ? stableOf(room.state, user.id) : null;

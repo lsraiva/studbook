@@ -13,7 +13,7 @@
  *
  * Pure, like world.mjs and league.mjs: no clock, no disk, no randomness.
  */
-import { refuse } from "./world.mjs";
+import { refuse, certificateOf } from "./world.mjs";
 
 export const SHARE_BAND = Object.freeze({ min: 20, max: 70 }); // the rider's share of a prize, in %
 export const LEASE_DAYS = 7;
@@ -89,6 +89,7 @@ export function leaseView(world, userId, { now, nameOf = () => null, infoOf = ()
     share: lease.share,
     stallPaid: Boolean(stall && stall.until > now),
     record: record(horseId),
+    cert: certificateOf(world, horseId),
     ...(infoOf(horseId, lease.owner) ?? {}),
   });
   return {

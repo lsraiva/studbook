@@ -2118,6 +2118,9 @@
       .world-owner input[name="rent"], .world-owner input[name="care"] { width: 6rem; }
       .world-tag { display: inline-block; margin-left: var(--space-1); padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: 999px; font-size: var(--step--1); font-weight: 400; color: var(--muted); white-space: nowrap; }
       .world-tag.care { color: var(--brass); border-color: var(--brass); }
+      .world-tag.cert { color: var(--green); border-color: var(--green); }
+      .cert-list { margin: var(--space-2) 0; padding-left: 1.1rem; font-size: var(--step--1); color: var(--muted); display: grid; gap: var(--space-1); }
+      .world-owner input[name="cert"] { width: 6rem; }
       #world tr.at-foot td { color: var(--muted); }
       #world td .tiny + .tiny { margin-left: var(--space-2); }
       .month-prize { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); margin-bottom: var(--space-3); }
