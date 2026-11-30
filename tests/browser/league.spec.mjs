@@ -32,7 +32,7 @@ test.afterAll(async () => {
 });
 
 test('enter a league meeting, wait for the off, ride it and see the purse', async ({ page }) => {
-  test.setTimeout(240000);
+  test.setTimeout(330000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('response', async (r) => { if (r.url().includes('/api/world/') && r.request().method() === 'POST') console.log('WORLD', r.url().split('/api/')[1], r.status(), (await r.text().catch(() => '')).slice(0, 160)); });
@@ -50,9 +50,10 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   await expect(panel.locator('.league-meeting h4').first()).toContainText(/Classe [ABC] · /);
   await expect(panel.locator('.league-meeting .countdown').first()).toBeVisible();
   // the meeting of this horse's class offers the entry; the others say why not
-  const form = panel.locator('form.league-enter').first();
-  await expect(form).toBeVisible({ timeout: 90000 });
-  await expect(panel.locator('.league-meeting .hint').first()).toContainText('sem cavalo seu desta classe');
+  // (the furthest one on the card, so entries are still open by the time the button is pressed)
+  await expect(panel.locator('form.league-enter').first()).toBeVisible({ timeout: 90000 });
+  const form = panel.locator('form.league-enter').last();
+  await expect(panel.locator('.league-meeting .hint', { hasText: 'sem cavalo seu desta classe' }).first()).toBeVisible();
   const balance = () => panel.locator('#world-balance').innerText();
   const before = await balance();
   await form.locator('button[type="submit"]').click();
@@ -65,7 +66,7 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   await ride.click();
   await expect(page.locator('.wait-card')).toBeVisible();
   await expect(page.locator('.wait-card #wait-note')).toContainText('$STUD de teste');
-  await expect(page.locator('.race-stage canvas')).toBeVisible({ timeout: 60000 });
+  await expect(page.locator('.race-stage canvas')).toBeVisible({ timeout: 120000 }); // the furthest meeting on the card is up to four slots away
   await expect(page.locator('.rs-eyebrow').first()).toContainText('Corrida oficial · você monta');
   const reins = page.locator('.rs-ride');
   await expect(reins).toBeVisible();

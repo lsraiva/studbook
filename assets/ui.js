@@ -2901,9 +2901,11 @@ function renderLeague(w) {
     let act = "";
     if (m.mine) {
       act = `<button class="brass" type="button" data-league-ride="${esc(m.id)}">Aguardar a largada e montar</button>` +
-        (m.state === "open" ? `<button class="tiny" type="button" data-league-withdraw="${esc(m.id)}">Retirar</button>` : "");
+        (m.state === "open" && m.closesAt > Date.now() ? `<button class="tiny" type="button" data-league-withdraw="${esc(m.id)}">Retirar</button>` : "");
     } else if (m.state === "posted") {
       act = `<button class="tiny" type="button" data-league-ride="${esc(m.id)}">Assistir</button>`;
+    } else if (m.closesAt <= Date.now()) {
+      act = `<span class="hint">inscrições encerradas</span>`;
     } else if (fit.length) {
       act = `<form class="league-enter" data-league-enter="${esc(m.id)}">` +
         (fit.length > 1 ? `<select name="horse" aria-label="Cavalo">${fit.map((r) => `<option value="${esc(r.horseId)}">${esc(r.horse)}</option>`).join("")}</select>` : `<input type="hidden" name="horse" value="${esc(fit[0].horseId)}"><span class="league-horse">${esc(fit[0].horse)}</span>`) +
