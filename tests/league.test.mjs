@@ -188,7 +188,7 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
     if (biaClass === mine) await api("/api/world/league/enter", { method: "POST", token: bia.token, body: { meetingId: target.id, horseId: bia.horse.id } });
     let live = (await api(`/api/league/live?meeting=${target.id}`, { token: ana.token })).json;
     ok("server: before the post the player waits", live.phase === "waiting" && live.mine === true && live.closesIn > 0, live.phase);
-    for (let i = 0; i < 80 && live.phase === "waiting"; i += 1) { await sleep(200); live = (await api(`/api/league/live?meeting=${target.id}`, { token: ana.token })).json; }
+    for (let i = 0; i < 220 && live.phase === "waiting"; i += 1) { /* the meeting of the right class can be three slots away */ await sleep(200); live = (await api(`/api/league/live?meeting=${target.id}`, { token: ana.token })).json; }
     ok("server: the meeting goes to post with a full field", ["countdown", "running"].includes(live.phase) && live.race.runners.length === League.FIELD && live.race.runners.filter((r) => r.mine).length === 1, `${live.phase}, ${live.race?.runners.length} runners`);
     ok("server: the race is told in windows, and no account or seed is in it", live.race.complete === false && !("hash" in live.race) && !/liga-|seed|stableId/.test(JSON.stringify(live)));
     for (let i = 0; i < 60 && live.phase !== "running"; i += 1) { await sleep(100); live = (await api(`/api/league/live?meeting=${target.id}`, { token: ana.token })).json; }

@@ -1517,6 +1517,8 @@ const server = createServer(async (req, res) => {
         const horse = stable?.horses.includes(String(body.horseId)) ? horseById(room.state, String(body.horseId)) : null;
         if (!horse) throw httpError(400, "that is not your horse", "owner");
         if (horse.retired || horse.age < 2) throw httpError(400, "that horse is not of an age to race", "age");
+        // the card a player was shown may be a tick ahead of the one on disk: put it there first
+        await worldChange((w) => League.ensureMeetings(w, now, leagueOpts));
         await worldChange((w) => League.enter(w, { userId: user.id, horseId: horse.id, value: horse.value, meetingId: String(body.meetingId ?? ""), now }));
       } else if (what === "league/withdraw") await worldChange((w) => League.withdraw(w, { userId: user.id, meetingId: String(body.meetingId ?? ""), now }));
       else throw httpError(404, "no such endpoint", "noworld");
