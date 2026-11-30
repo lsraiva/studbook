@@ -2105,6 +2105,10 @@
       .world-form, .world-owner { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: end; margin-top: var(--space-3); }
       .world-form label, .world-owner label { display: grid; gap: var(--space-1); font-size: var(--step--1); color: var(--dim); min-width: 0; }
       .world-form select, .world-owner input { min-height: 44px; max-width: 100%; }
+      /* a select is as wide as its longest option unless told otherwise: on a phone that pushed the page wide */
+      .world-form label { flex: 1 1 12rem; max-width: 100%; }
+      .world-form select { width: 100%; min-width: 0; }
+      #world { min-width: 0; }
       .world-owner input[name="rent"] { width: 6rem; }
       .world-form button, .world-owner button, .world-haras button, #world-grant { min-height: 44px; }
       .world-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
