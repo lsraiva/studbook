@@ -110,8 +110,20 @@ test.describe('online, with the world switched on', () => {
     const box = await panel.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
-    expect(wide).toBeLessThanOrEqual(390);
+    // measured once the fonts are in, and naming what sticks out if anything does
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(400);
+    const wide = await page.evaluate(() => {
+      const out = [];
+      for (const node of document.querySelectorAll('body *')) {
+        if (node.closest('#tabs')) continue; // the tab bar scrolls sideways by design
+        const r = node.getBoundingClientRect();
+        if (r.width && r.right > 391 && getComputedStyle(node).position !== 'fixed') out.push(`${node.tagName.toLowerCase()}${node.id ? '#' + node.id : ''}.${String(node.className).split(' ')[0]} right=${Math.round(r.right)} text=${(node.textContent || '').trim().slice(0, 30)}`);
+      }
+      return { width: document.documentElement.scrollWidth, out: out.slice(0, 8) };
+    });
+    expect(wide.out, `page is ${wide.width} px wide`).toEqual([]);
+    expect(wide.width).toBeLessThanOrEqual(390);
     // and on a narrower phone, whatever the fonts: no control of the panel is wider than the panel
     await page.setViewportSize({ width: 340, height: 800 });
     for (const control of await panel.locator('select, input, button, .world-haras').all()) {
