@@ -1,6 +1,6 @@
 # Release 0.70.0 — the official league
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `a879af8e4c7d51e4c2f36a260e7f208bf7e87995`, **with the world switched on** (`STUDBOOK_WORLD = 'test'`). Pre-deploy backup `20261130T135950Z` (SHA256 `2b53dc4f…52a5`, matched on the machine), restore tested: 22 accounts, 730 horses, 0 problems. After the deploy: `/api/world` asks for a sign-in instead of not existing, 13 haras (none owned), four meetings on the card, nothing minted yet, the token's audit passes. Not yet played by a person in production.
 
 Second release of stage 2 of `docs/MONETIZATION-PLAN.md`. **This release also switches the world on in production** (`STUDBOOK_WORLD = 'test'` in `fly.toml`), by the owner's decision of 2026-11-30: from here every player sees the league panel on the Ledger screen, with a test token. With 0.69 a horse could be registered and stabled; now it has somewhere to run. Part of the world, so it exists only on a server started with `STUDBOOK_WORLD=test`.
 
