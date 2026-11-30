@@ -2858,10 +2858,7 @@ async function worldCall(path, body) {
   if (!change && asked !== worldEpoch) return worldData;
   if (change) worldEpoch += 1;
   worldData = out.world;
-  // a look in the background must not redraw the panel under somebody's fingers: what was being
-  // typed in a field of it would be lost. The next look, or the change itself, draws it.
-  const typing = !change && document.activeElement?.matches?.("#world input, #world select");
-  if (!typing) renderWorld();
+  renderWorld(change);
   return out.world;
 }
 function worldTick(v) {
@@ -2888,7 +2885,7 @@ async function worldDo(button, path, body, done) {
     if (done) toast(done);
   } catch (error) {
     toast(translateMessage(error?.message ?? String(error)), true);
-    renderWorld();
+    renderWorld(true);
   }
 }
 const LEAGUE_GOING = { sprint: "Sprint · 1.200 m", mile: "Milha · 1.600 m", classic: "Clássico · 2.000 m", flying: "Largada lançada · 1.000 m", yielding: "Pista macia · 2.200 m", staying: "Fundo · 2.800 m", heavy: "Pista pesada · 2.000 m" };
@@ -2933,9 +2930,13 @@ function renderLeague(w) {
     (l.results.length ? `<h3>Últimos resultados</h3><div class="league-results">${l.results.map(result).join("")}</div>` : "") +
     `<h3>Tabela de ${esc(l.month)}</h3>` + table;
 }
-function renderWorld() {
+function renderWorld(force = false) {
   const host = el("world");
   if (!host) return;
+  // the panel is redrawn every few seconds, by the clock and by each look at the server. That must
+  // not happen under somebody's fingers: what was being typed in a field of it would be lost.
+  // The player's own change, or the next tick once the field is left, draws it.
+  if (!force && host.innerHTML && document.activeElement?.matches?.("#world input, #world select")) return;
   const w = worldData;
   if (!w) { host.innerHTML = `<p class="hint">Carregando a Liga…</p>`; return; }
   const horses = (view?.horses ?? []).filter((h) => !h.retired);
@@ -3049,7 +3050,7 @@ document.addEventListener("submit", (event) => {
         toast("haras atualizado");
       } catch (error) {
         toast(translateMessage(error?.message ?? String(error)), true);
-        renderWorld();
+        renderWorld(true);
       }
     })();
   }
