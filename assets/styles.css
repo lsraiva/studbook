@@ -2092,3 +2092,25 @@
       .statement-life.in b { color: var(--green); }
       .statement-life.out b { color: var(--red); }
       .statement-warn { color: var(--red); }
+
+      /* the official league's world: test token, haras, registered horses */
+      .world-test { color: var(--brass); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7em; border: 1px solid var(--brass); border-radius: 999px; padding: 0.1em 0.6em; vertical-align: middle; }
+      .world-wallet { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
+      .world-wallet b { display: block; font-size: var(--step-2); color: var(--brass); font-variant-numeric: tabular-nums; }
+      .world-eyebrow { font-size: var(--step--1); color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
+      .world-note, .world-supply, .world-books { color: var(--dim); font-size: var(--step--1); margin: var(--space-2) 0; }
+      .world-books b.in { color: var(--green); } .world-books b.out { color: var(--red); }
+      #world h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--step-1); }
+      #world table { width: 100%; } #world tr.lapsed td { color: var(--red); }
+      .world-form, .world-owner { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: end; margin-top: var(--space-3); }
+      .world-form label, .world-owner label { display: grid; gap: var(--space-1); font-size: var(--step--1); color: var(--dim); min-width: 0; }
+      .world-form select, .world-owner input { min-height: 44px; max-width: 100%; }
+      .world-owner input[name="rent"] { width: 6rem; }
+      .world-form button, .world-owner button, .world-haras button, #world-grant { min-height: 44px; }
+      .world-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+      .world-haras { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); display: grid; gap: var(--space-2); align-content: start; }
+      .world-haras.mine { border-color: var(--brass); }
+      .world-haras h4 { margin: 0; font-size: var(--step-1); }
+      .world-meta { margin: 0; color: var(--dim); font-size: var(--step--1); }
+      .world-rent { margin: 0; } .world-rent b { color: var(--brass); }
+      .world-tenants { margin: 0; padding-left: 1.1rem; font-size: var(--step--1); color: var(--muted); }

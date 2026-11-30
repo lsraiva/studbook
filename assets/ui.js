@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.68.0";
-import { paintCoat } from "./coat-portrait.js?v=0.68.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.68.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.68.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.69.0";
+import { paintCoat } from "./coat-portrait.js?v=0.69.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.69.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.69.0";
 
 import {
   applyAction,
@@ -714,7 +714,7 @@ window.__studbookRoomWatch = { timer: () => roomTimer, mark: () => roomVersion }
 function onState(msg) {
   roomVersion = roomMark(msg);
   setLooks(msg.view?.looks); // inherited coats and markings, before anything is drawn
-  view = msg.view ? { ...msg.view, room: msg.room ?? msg.view.room ?? null, cloud: Boolean(msg.cloud ?? msg.view.cloud), account: msg.account ?? msg.view.account ?? null } : null;
+  view = msg.view ? { ...msg.view, room: msg.room ?? msg.view.room ?? null, cloud: Boolean(msg.cloud ?? msg.view.cloud), world: Boolean(msg.world), account: msg.account ?? msg.view.account ?? null } : null;
   appReady();
   el("advance").hidden = Boolean(view?.cloud);
   seats = msg.seats ?? [];
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.68.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.69.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2661,7 +2661,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.68.0");
+      module ??= await import("./registry-card.js?v=0.69.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2725,7 +2725,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.68.0");
+  recapModule ??= import("./recap.js?v=0.69.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2830,6 +2830,144 @@ function renderAlbum(v) {
   }
 }
 const ALBUM_COAT_PT = { bay: "Castanho", chestnut: "Alazão", buckskin: "Baio", grey: "Tordilho", black: "Preto", roan: "Rosilho", palomino: "Palomino", cremello: "Isabelino" };
+
+/**
+ * The official league's world (server/world.mjs), on the Ledger screen: the test token, the haras
+ * and the horses registered for the league. Only online, and only where the server has it switched
+ * on. The page holds nothing of its own: every button asks the server and shows what it answers.
+ */
+let worldData = null;
+let worldLoading = false;
+let worldAsked = 0;
+const stud = (n) => `${nf(n)} $STUD`;
+const WORLD_KIND = { faucet: "Torneira de teste", harasSale: "Compra de haras", register: "Registro de cavalo", stall: "Aluguel de baia", rent: "Aluguel recebido" };
+function daysLeft(until) {
+  const ms = until - Date.now();
+  if (ms <= 0) return "vencida";
+  const days = Math.floor(ms / 86_400_000), hours = Math.floor((ms % 86_400_000) / 3_600_000);
+  return days >= 1 ? `${nf(days)} ${days === 1 ? "dia" : "dias"}` : `${nf(Math.max(1, hours))} h`;
+}
+async function worldCall(path, body) {
+  const out = await cloudApi(path, body === undefined ? { token: tokenStore.get() } : { method: "POST", token: tokenStore.get(), body });
+  worldData = out.world;
+  renderWorld();
+  return out.world;
+}
+function worldTick(v) {
+  const panel = el("world-panel");
+  if (!panel) return;
+  const on = Boolean(v?.world && v?.cloud);
+  panel.hidden = !on;
+  if (!on) { worldData = null; return; }
+  // ask when the panel first appears, and again now and then: other players rent and buy too
+  if (!worldLoading && Date.now() - worldAsked > 20_000) {
+    worldLoading = true;
+    worldAsked = Date.now();
+    worldCall("/api/world").catch(() => {}).finally(() => { worldLoading = false; });
+  }
+  renderWorld();
+}
+async function worldDo(button, path, body, done) {
+  if (button) button.disabled = true;
+  try {
+    await worldCall(path, body);
+    if (done) toast(done);
+  } catch (error) {
+    toast(translateMessage(error?.message ?? String(error)), true);
+    renderWorld();
+  }
+}
+function renderWorld() {
+  const host = el("world");
+  if (!host) return;
+  const w = worldData;
+  if (!w) { host.innerHTML = `<p class="hint">Carregando a Liga…</p>`; return; }
+  const horses = (view?.horses ?? []).filter((h) => !h.retired);
+  const registered = new Set(w.registered.map((r) => r.horseId));
+  const free = horses.filter((h) => !registered.has(h.id));
+  const open = w.haras.filter((h) => h.free > 0 && (h.house || h.owner));
+  const mine = w.haras.filter((h) => h.mine);
+  const earned = w.books.find((row) => row.kind === "rent")?.amount ?? 0;
+
+  const wallet =
+    `<div class="world-wallet"><div><span class="world-eyebrow">Seu saldo</span><b id="world-balance">${esc(stud(w.balance))}</b></div>` +
+    (w.granted ? "" : `<button class="brass" type="button" id="world-grant">Receber ${esc(stud(w.faucet))} de teste</button>`) +
+    `</div>` +
+    `<p class="world-note">Token de teste: não tem valor, não pode ser sacado nem vendido. Serve para experimentar as regras da Liga.</p>`;
+
+  const reg = w.registered.length
+    ? `<table aria-label="Cavalos registrados"><thead><tr><th scope="col">Cavalo</th><th scope="col">Haras</th><th scope="col">Baia paga por</th><th scope="col"></th></tr></thead><tbody>` +
+      w.registered.map((r) => `<tr class="${r.active ? "" : "lapsed"}"><th scope="row">${esc(r.horse)}</th><td>${esc(r.haras)}</td><td>${esc(daysLeft(r.until))}</td>` +
+        `<td><button class="tiny" type="button" data-world-renew="${esc(r.horseId)}">Renovar</button></td></tr>`).join("") +
+      `</tbody></table>`
+    : `<p class="hint">Nenhum cavalo registrado. Só cavalo registrado, com baia paga, corre na Liga Oficial.</p>`;
+  const form = free.length && open.length
+    ? `<form class="world-form" id="world-register"><label>Cavalo <select name="horse">${free.map((h) => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join("")}</select></label>` +
+      `<label>Haras <select name="haras">${open.map((h) => `<option value="${esc(h.id)}">${esc(h.name)} · ${esc(stud(h.rent))}/semana · ${nf(h.free)} ${h.free === 1 ? "baia livre" : "baias livres"}</option>`).join("")}</select></label>` +
+      `<button class="brass" type="submit">Registrar · ${esc(stud(w.fees.register))} + 1ª semana</button></form>` +
+      `<p class="world-note">A taxa de registro é queimada. Do aluguel, 70% vão para o dono do haras, 15% para a tesouraria do jogo, 10% são queimados e 5% vão para a bolsa de prêmios.</p>`
+    : "";
+
+  const card = (h) => {
+    const head = `<h4>${esc(h.name)}</h4><p class="world-meta">${h.house ? "da casa" : h.owner ? `de ${esc(h.owner)}` : "à venda"} · ${nf(h.free)} de ${nf(h.stalls)} baias livres</p>`;
+    const rent = `<p class="world-rent"><b>${esc(stud(h.rent))}</b> por semana</p>`;
+    let foot = "";
+    if (h.price) foot = `<button class="brass" type="button" data-world-buy="${esc(h.id)}">Comprar · ${esc(stud(h.price))}</button>`;
+    if (h.mine) {
+      foot =
+        `<form class="world-owner" data-world-haras="${esc(h.id)}" novalidate><label>Aluguel <input name="rent" type="number" inputmode="numeric" min="${w.fees.rent.min}" max="${w.fees.rent.max}" value="${h.rent}"></label>` +
+        `<label>Nome <input name="name" type="text" maxlength="28" value="${esc(h.name)}"></label><button class="tiny" type="submit">Salvar</button></form>` +
+        (h.tenants?.length
+          ? `<ul class="world-tenants">${h.tenants.map((t) => `<li><b>${esc(t.horse)}</b> · ${t.own ? "seu" : esc(t.stable)} · ${esc(daysLeft(t.until))}</li>`).join("")}</ul>`
+          : `<p class="hint">Nenhuma baia ocupada ainda.</p>`);
+    }
+    return `<article class="world-haras${h.mine ? " mine" : ""}${h.house ? " house" : ""}" data-haras="${esc(h.id)}">${head}${rent}${foot}</article>`;
+  };
+  const order = [...w.haras].sort((a, b) => Number(b.mine) - Number(a.mine) || Number(Boolean(b.owner)) - Number(Boolean(a.owner)) || Number(b.house) - Number(a.house));
+  const books = w.books.length
+    ? `<p class="world-books">${w.books.map((row) => `${esc(WORLD_KIND[row.kind] ?? row.kind)}: <b class="${row.amount >= 0 ? "in" : "out"}">${row.amount >= 0 ? "+" : "−"}${esc(stud(Math.abs(row.amount)))}</b>`).join(" · ")}</p>`
+    : "";
+
+  host.innerHTML =
+    wallet +
+    `<h3>Seus cavalos na Liga</h3>` + reg + form +
+    (mine.length ? `<h3>Seu haras</h3><p class="world-note">Aluguel recebido até agora: <b>${esc(stud(earned))}</b>. Você define o preço entre ${nf(w.fees.rent.min)} e ${nf(w.fees.rent.max)} $STUD por semana.</p>` : "") +
+    `<h3>Haras</h3><div class="world-grid">${order.map(card).join("")}</div>` +
+    books +
+    `<p class="world-supply">Token de teste em circulação: ${esc(stud(w.supply.circulating))} · queimado: ${esc(stud(w.supply.burned))} · bolsa de prêmios: ${esc(stud(w.supply.prizes))}</p>`;
+}
+document.addEventListener("click", (event) => {
+  const grant = event.target.closest?.("#world-grant");
+  if (grant) return void worldDo(grant, "/api/world/grant", {}, "tokens de teste recebidos");
+  const buy = event.target.closest?.("[data-world-buy]");
+  if (buy) return void worldDo(buy, "/api/world/haras/buy", { harasId: buy.dataset.worldBuy }, "haras comprado");
+  const renew = event.target.closest?.("[data-world-renew]");
+  if (renew) return void worldDo(renew, "/api/world/renew", { horseId: renew.dataset.worldRenew }, "baia renovada por mais uma semana");
+});
+document.addEventListener("submit", (event) => {
+  const form = event.target;
+  if (form?.id === "world-register") {
+    event.preventDefault();
+    return void worldDo(form.querySelector("button"), "/api/world/register", { horseId: form.horse.value, harasId: form.haras.value }, "cavalo registrado na Liga");
+  }
+  if (form?.dataset?.worldHaras) {
+    event.preventDefault();
+    const id = form.dataset.worldHaras;
+    const current = worldData?.haras.find((h) => h.id === id);
+    const button = form.querySelector("button");
+    (async () => {
+      button.disabled = true;
+      try {
+        if (current && Number(form.rent.value) !== current.rent) await worldCall("/api/world/haras/rent", { harasId: id, rent: Number(form.rent.value) });
+        if (current && form.name.value.trim() !== current.name) await worldCall("/api/world/haras/name", { harasId: id, name: form.name.value });
+        toast("haras atualizado");
+      } catch (error) {
+        toast(translateMessage(error?.message ?? String(error)), true);
+        renderWorld();
+      }
+    })();
+  }
+});
 
 /**
  * The statement (Ledger screen): the stable's own books, as the engine keeps them. Every movement
@@ -3352,7 +3490,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.68.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.69.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -3695,6 +3833,7 @@ function draw() {
   renderAlbum(v);
   renderFeats(v);
   renderStatement(v);
+  worldTick(v);
   recapTick(v);
   refineOdds(v);
   maybeReveal(v);
