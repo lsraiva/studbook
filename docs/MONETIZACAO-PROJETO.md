@@ -45,7 +45,8 @@ Um haras é um terreno com baias. **Todo cavalo registrado precisa de uma baia p
 |---|---|---|
 | **Aluguel de baia** | por semana, preço definido pelo dono dentro de uma faixa | construído (teste) |
 | **Cuidado na cruza** | taxa quando uma égua alojada é coberta | a construir |
-| **Preparo de potro e certificação** | serviços feitos no haras | a construir |
+| **Certificação** | serviço feito no haras: ficha datada com nota, classe e melhores pistas | no ar desde a 0.74 |
+| **Preparo de potro** | não será vendido em $STUD (decisão do dono, 30/11/2026): ganho genético não se compra com o token; segue em GNS | fora do andar do token |
 | **Sediar reuniões** | parte das inscrições das corridas (tier grande) | a construir |
 | **Revenda do haras** | mercado secundário | etapa de rede |
 
@@ -319,7 +320,7 @@ Sem contar taxa de mercado nem cosméticos. **Hoje há 22 contas.** A distância
 
 | Etapa | Itens |
 |---|---|
-| **2, resto** | serviços de haras (cruza, preparo), arrendamento de cavalo, prêmio da liga mensal, troféus, classificação mundial dos cavalos |
+| **2, resto** | serviços de haras (cruza, certificado; preparo fica fora do token), arrendamento de cavalo, prêmio da liga mensal, troféus, classificação mundial dos cavalos |
 | **1, resto** | contas verificadas (precisa de provedor de e-mail), páginas legais, banco de dados para o livro-caixa definitivo |
 | **3** | contratos `StudToken` e `HarasNFT`; `tokenURI` da ficha oficial; carteira real; mercado; página de venda; tudo em rede de teste (Polygon Amoy) |
 | **4** | auditoria dos contratos; rede principal; venda do lote 1; lançamento do token com liquidez |

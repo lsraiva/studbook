@@ -49,7 +49,7 @@ A ponte entre os andares é o **registro**: um cavalo criado no térreo pode ser
 Todo cavalo registrado precisa de uma baia para correr na Liga. A baia é escassa: essa é a demanda.
 
 1. **Aluguel de baia** por temporada, com preço definido pelo dono dentro de uma faixa.
-2. **Taxa de cuidado na cruza**, preparo de potro e certificação feitos no haras.
+2. **Taxa de cuidado na cruza** e **certificação** feitas no haras. (Preparo de potro não é vendido em $STUD: decisão do dono em 30/11/2026, para que ganho genético nunca seja comprado com o token. Ele continua existindo em GNS, no térreo.)
 3. **Parte das inscrições** das reuniões que o haras sedia (tier grande).
 4. **Revenda** do haras.
 
