@@ -1,6 +1,6 @@
 # Release 0.71.0 — breeding care at the haras
 
-State: **not deployed** (branch `feat/haras-care-20261130`).
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `a367b4ecc2748eb26c294ce8c84de9ac1f918876`. Pre-deploy backup `20261130T170903Z` (SHA256 `e58da6ee…2f8f`, matched on the machine), restore tested: 23 accounts, 757 horses, 0 problems; the restored `world.json` loaded with the new rules and its audit passed. After the deploy the world is as it was before it: 15,000 minted, 725 burned, 1 haras owned, 5 horses registered, audit true; `/api/world/care` asks for a sign-in. Not yet used by a person in production.
 
 Third release of stage 2 of `docs/MONETIZATION-PLAN.md`: the second income of a haras owner. Until now a haras earned rent; now it also sells a service. Part of the world, so it exists only on a server started with `STUDBOOK_WORLD=test`, and it is paid in the test token.
 
