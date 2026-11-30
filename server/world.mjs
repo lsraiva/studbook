@@ -11,7 +11,9 @@
  *   - registering burns a fee;
  *   - a stall is rented by the week from the haras's owner, at the owner's price (inside a band);
  *   - every rent is split: 70% owner, 15% treasury, 10% burned, 5% prize pool;
- *   - a haras is bought from a limited stock: 80% to the company, 20% to the prize pool.
+ *   - a haras is bought from a limited stock: 80% to the company, 20% to the prize pool;
+ *   - a haras offers breeding care at its owner's price: paid for a registered mare stabled
+ *     there, split as a rent is, it makes her next foal a registered horse from birth.
  *
  * Every movement of the token goes through `move`, between named accounts: a player's id, or one
  * of "faucet", "burned", "treasury", "prizes", "company", "stakes" (entry fees held until a league
@@ -27,6 +29,11 @@ export const FAUCET = 5_000;            // test tokens an account may draw, once
 export const REGISTER_FEE = 100;        // burned
 export const RENT_BAND = Object.freeze({ min: 20, max: 200 });
 export const HOUSE_RENT = RENT_BAND.max; // the house charges the top of the band, so players' haras are the better deal
+export const CARE_BAND = Object.freeze({ min: 30, max: 150 }); // breeding care, per foal
+export const HOUSE_CARE = CARE_BAND.max;
+export const DEFAULT_CARE = 80;
+/** A haras's breeding-care fee (haras made before the service existed charge the default, the house the top). */
+export const careOf = (haras) => haras.care ?? (haras.tier === "house" ? HOUSE_CARE : DEFAULT_CARE);
 export const STALL_DAYS = 7;
 export const MAX_HARAS_PER_ACCOUNT = 3;
 export const MAX_REGISTERED_PER_ACCOUNT = 6;
@@ -49,11 +56,11 @@ export const refuse = (message, code) => { throw new WorldError(message, code); 
 
 /** A new world: the house's haras, and the first lot of small ones for sale. */
 export function freshWorld({ lot = 12 } = {}) {
-  const haras = [{ id: "casa", tier: "house", name: "Haras da Casa", stalls: TIERS.house.stalls, owner: null, rent: HOUSE_RENT, price: null }];
+  const haras = [{ id: "casa", tier: "house", name: "Haras da Casa", stalls: TIERS.house.stalls, owner: null, rent: HOUSE_RENT, care: HOUSE_CARE, price: null }];
   for (let i = 1; i <= lot; i += 1) {
-    haras.push({ id: `h${String(i).padStart(3, "0")}`, tier: "small", name: `Haras Nº ${i}`, stalls: TIERS.small.stalls, owner: null, rent: Math.round((RENT_BAND.min + RENT_BAND.max) / 2), price: TIERS.small.price });
+    haras.push({ id: `h${String(i).padStart(3, "0")}`, tier: "small", name: `Haras Nº ${i}`, stalls: TIERS.small.stalls, owner: null, rent: Math.round((RENT_BAND.min + RENT_BAND.max) / 2), care: DEFAULT_CARE, price: TIERS.small.price });
   }
-  return { version: WORLD_VERSION, balances: {}, books: {}, granted: {}, haras, stalls: [] };
+  return { version: WORLD_VERSION, balances: {}, books: {}, granted: {}, haras, stalls: [], registry: {}, care: {} };
 }
 
 const copy = (world) => structuredClone(world);
@@ -121,6 +128,16 @@ export function setRent(world, userId, harasId, rent) {
   return next;
 }
 
+/** The owner sets the breeding-care fee, inside its band. */
+export function setCare(world, userId, harasId, fee) {
+  const haras = harasOf(world, harasId);
+  if (haras.owner !== userId) refuse("only the owner sets the breeding fee", "owner");
+  if (!Number.isInteger(fee) || fee < CARE_BAND.min || fee > CARE_BAND.max) refuse(`the breeding fee is between ${CARE_BAND.min} and ${CARE_BAND.max} $STUD`, "band");
+  const next = copy(world);
+  harasOf(next, harasId).care = fee;
+  return next;
+}
+
 /** The owner names the haras. */
 export function nameHaras(world, userId, harasId, name) {
   const haras = harasOf(world, harasId);
@@ -133,16 +150,20 @@ export function nameHaras(world, userId, harasId, name) {
   return next;
 }
 
-/** One week of a stall: paid by the tenant, split between the owner, the treasury, the fire and the prizes. */
-function payRent(world, userId, haras) {
-  const share = splitAmount(haras.rent, SPLIT);
+/**
+ * A payment to a haras (a week of a stall, breeding care): paid by the tenant, split between the
+ * owner, the treasury, the fire and the prizes. `cost` names it in the tenant's books, `income`
+ * in the books of those who receive it.
+ */
+function payHaras(world, userId, haras, amount, cost, income) {
+  const share = splitAmount(amount, SPLIT);
   // the house's own haras has no owner to pay: its share goes to the treasury
-  // in the tenant's books it is the cost of a stall; in the owner's, rent earned
-  if (haras.owner !== userId) move(world, userId, haras.owner ?? "treasury", share.owner, "stall", "rent");
-  move(world, userId, "treasury", share.treasury, "stall", "rent");
-  move(world, userId, "burned", share.burned, "stall", "rent");
-  move(world, userId, "prizes", share.prizes, "stall", "rent");
+  if (haras.owner !== userId) move(world, userId, haras.owner ?? "treasury", share.owner, cost, income);
+  move(world, userId, "treasury", share.treasury, cost, income);
+  move(world, userId, "burned", share.burned, cost, income);
+  move(world, userId, "prizes", share.prizes, cost, income);
 }
+const payRent = (world, userId, haras) => payHaras(world, userId, haras, haras.rent, "stall", "rent");
 
 /**
  * Register a horse for the league and stable it: the fee is burned and the first week is paid.
@@ -150,13 +171,14 @@ function payRent(world, userId, haras) {
  */
 export function registerHorse(world, { userId, horseId, horseName, harasId, now }) {
   if (world.stalls.some((s) => s.horseId === horseId)) refuse("that horse is already registered", "registered");
-  if (world.stalls.filter((s) => s.userId === userId).length >= MAX_REGISTERED_PER_ACCOUNT) refuse(`an account registers at most ${MAX_REGISTERED_PER_ACCOUNT} horses`, "limit");
+  if (world.stalls.filter((s) => s.userId === userId && !s.atFoot).length >= MAX_REGISTERED_PER_ACCOUNT) refuse(`an account registers at most ${MAX_REGISTERED_PER_ACCOUNT} horses`, "limit");
   const haras = harasOf(world, harasId);
   if (occupied(world, harasId, now).length >= haras.stalls) refuse("that haras has no free stall", "full");
   const next = copy(world);
   move(next, userId, "burned", REGISTER_FEE, "register");
   payRent(next, userId, harasOf(next, harasId));
   next.stalls.push({ horseId, horseName: String(horseName ?? "").slice(0, 40), userId, harasId, since: now, until: now + STALL_DAYS * DAY_MS });
+  (next.registry ??= {})[horseId] = { by: userId, at: now, how: "fee" };
   return next;
 }
 
@@ -168,10 +190,12 @@ export function renewStall(world, { userId, horseId, now }) {
   // a lapsed stall may have been taken: it needs a free one again
   if (stall.until <= now && occupied(world, haras.id, now).length >= haras.stalls) refuse("that haras has no free stall", "full");
   if (stall.until - now > STALL_DAYS * DAY_MS * 3) refuse("a stall is paid at most four weeks ahead", "ahead");
+  if (stall.atFoot && world.stalls.filter((s) => s.userId === userId && !s.atFoot).length >= MAX_REGISTERED_PER_ACCOUNT) refuse(`an account keeps at most ${MAX_REGISTERED_PER_ACCOUNT} horses in stalls`, "limit");
   const next = copy(world);
   payRent(next, userId, harasOf(next, stall.harasId));
   const mine = next.stalls.find((s) => s.horseId === horseId);
   mine.until = Math.max(mine.until, now) + STALL_DAYS * DAY_MS;
+  delete mine.atFoot; // a foal given a stall of its own is a horse in training
   return next;
 }
 
@@ -190,12 +214,48 @@ export function moveStall(world, { userId, horseId, harasId, now }) {
   return next;
 }
 
+/**
+ * Breeding care: paid for a registered mare with a paid stall, to the haras she is stabled in,
+ * at that haras's fee. It holds until her next foal, which is then a registered horse from birth.
+ * `season` is the season of her yard when it was paid: only a foal born after it is covered.
+ */
+export function payCare(world, { userId, horseId, season = 0, now }) {
+  const stall = world.stalls.find((s) => s.horseId === horseId) ?? refuse("that horse is not registered", "registered");
+  if (stall.userId !== userId) refuse("that is not your horse", "owner");
+  if (stall.until <= now) refuse("the mare's stall is not paid up", "stall");
+  if ((world.care ?? {})[horseId]) refuse("breeding care is already paid for that mare's next foal", "cared");
+  const haras = harasOf(world, stall.harasId);
+  const next = copy(world);
+  payHaras(next, userId, harasOf(next, haras.id), careOf(haras), "care", "careFee");
+  (next.care ??= {})[horseId] = { userId, harasId: haras.id, at: now, season, paid: careOf(haras) };
+  return next;
+}
+
+/**
+ * The foals of a mare whose care was paid are registered at birth, in her haras, at her side: no
+ * fee, and no stall of their own until they are stabled to race. `foals` is [{ id, name }], every
+ * foal of that birth; the care is then spent.
+ */
+export function bornRegistered(world, { userId, damId, foals, now }) {
+  const care = (world.care ?? {})[damId];
+  if (!care || care.userId !== userId) return world;
+  const fresh = foals.filter((foal) => !world.stalls.some((s) => s.horseId === foal.id));
+  const next = copy(world);
+  for (const foal of fresh) {
+    next.stalls.push({ horseId: foal.id, horseName: String(foal.name ?? "").slice(0, 40), userId, harasId: care.harasId, since: now, until: now, atFoot: damId });
+    (next.registry ??= {})[foal.id] = { by: userId, at: now, how: "born", dam: damId, haras: care.harasId };
+  }
+  delete next.care[damId];
+  return next;
+}
+
 /** A horse that no longer exists (sold to the house, dead) leaves its stall. */
 export function forget(world, horseIds) {
   const gone = new Set(horseIds);
-  if (!world.stalls.some((s) => gone.has(s.horseId))) return world;
+  if (!world.stalls.some((s) => gone.has(s.horseId)) && !horseIds.some((id) => (world.care ?? {})[id])) return world;
   const next = copy(world);
   next.stalls = next.stalls.filter((s) => !gone.has(s.horseId));
+  for (const id of gone) if (next.care) delete next.care[id]; // care paid for a mare that is gone is lost with her
   return next;
 }
 
@@ -227,7 +287,7 @@ export function worldView(world, userId, { now, nameOf = () => null } = {}) {
     balance: balanceOf(world, userId),
     granted: Boolean(world.granted[userId]),
     faucet: FAUCET,
-    fees: { register: REGISTER_FEE, rent: RENT_BAND, stallDays: STALL_DAYS, split: SPLIT },
+    fees: { register: REGISTER_FEE, rent: RENT_BAND, care: CARE_BAND, stallDays: STALL_DAYS, split: SPLIT },
     limits: { haras: MAX_HARAS_PER_ACCOUNT, registered: MAX_REGISTERED_PER_ACCOUNT },
     haras: world.haras.map((h) => {
       const taken = occupied(world, h.id, now);
@@ -238,6 +298,7 @@ export function worldView(world, userId, { now, nameOf = () => null } = {}) {
         stalls: h.stalls,
         free: Math.max(0, h.stalls - taken.length),
         rent: h.rent,
+        care: careOf(h),
         price: h.owner ? null : h.price,
         house: h.tier === "house",
         owner: h.owner ? nameOf(h.owner) ?? "outro haras" : h.tier === "house" ? "a casa" : null,
@@ -246,7 +307,7 @@ export function worldView(world, userId, { now, nameOf = () => null } = {}) {
         tenants: h.owner === userId ? taken.map((s) => ({ horse: s.horseName, stable: nameOf(s.userId) ?? "—", until: s.until, own: s.userId === userId })) : undefined,
       };
     }),
-    registered: world.stalls.filter((s) => s.userId === userId).map((s) => ({ horseId: s.horseId, horse: s.horseName, harasId: s.harasId, haras: world.haras.find((h) => h.id === s.harasId)?.name ?? "—", until: s.until, active: s.until > now })),
+    registered: world.stalls.filter((s) => s.userId === userId).map((s) => ({ horseId: s.horseId, horse: s.horseName, harasId: s.harasId, haras: world.haras.find((h) => h.id === s.harasId)?.name ?? "—", until: s.until, active: s.until > now, atFoot: Boolean(s.atFoot), born: (world.registry ?? {})[s.horseId]?.how === "born", care: Boolean((world.care ?? {})[s.horseId]) })),
     // the viewer's own books in the token: what came in and went out, by kind
     books: Object.entries(mine).filter(([, v]) => v !== 0).map(([kind, amount]) => ({ kind, amount })),
     supply: supply(world),

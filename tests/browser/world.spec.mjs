@@ -132,4 +132,46 @@ test.describe('online, with the world switched on', () => {
     }
     if (shots) await panel.screenshot({ path: `${shots}/world-phone.png` });
   });
+  test('breeding care: the owner sets the fee, a tenant pays it for her mare', async ({ page }) => {
+    test.setTimeout(120000);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const dona = await post('/api/register', null, { email: 'dona-cria@studbook.test', password: 'correct horse battery' });
+    const cria = await post('/api/register', null, { email: 'criadora@studbook.test', password: 'correct horse battery' });
+    const mare = cria.state.view.horses.find((h) => h.sex === 'F' && !h.retired);
+    await post('/api/world/grant', dona.token);
+    await post('/api/world/grant', cria.token);
+    await post('/api/world/haras/buy', dona.token, { harasId: 'h005' });
+    await post('/api/world/haras/care', dona.token, { harasId: 'h005', fee: 60 });
+    await post('/api/world/register', cria.token, { horseId: mare.id, harasId: 'h005' });
+    await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, cria.token);
+    await page.goto(`${base}/play#ledger`);
+    const panel = page.locator('#world-panel');
+    const care = panel.locator(`[data-world-care="${mare.id}"]`);
+    await expect(care).toHaveText('Cuidado na cruza · 60 $STUD', { timeout: 20000 });
+    await expect(panel.locator('.world-haras[data-haras="h005"] .world-rent')).toContainText('cuidado na cruza 60 $STUD');
+    const before = await panel.locator('#world-balance').innerText();
+    await care.click();
+    await expect(panel.locator('.world-tag.care')).toHaveText('cuidado na cruza pago');
+    await expect(care).toHaveCount(0);
+    await expect(panel.locator('#world-balance')).not.toHaveText(before);
+    await expect(panel.locator('.world-books')).toContainText('Cuidado na cruza: −60 $STUD');
+    if (shots) await panel.screenshot({ path: `${shots}/world-care.png` });
+    // the owner's side: what the care earned her, and the fee she can change
+    const other = await page.context().browser().newContext();
+    const owner = await other.newPage();
+    await owner.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, dona.token);
+    await owner.goto(`${base}/play#ledger`);
+    const mine = owner.locator('#world-panel');
+    await expect(mine.locator('#world-care-earned')).toHaveText('42 $STUD', { timeout: 20000 });
+    const form = mine.locator('form[data-world-haras="h005"]');
+    await form.locator('input[name="care"]').fill('90');
+    await form.locator('button[type="submit"]').click();
+    await expect(mine.locator('.world-haras[data-haras="h005"] .world-rent')).toContainText('cuidado na cruza 90 $STUD');
+    await form.locator('input[name="care"]').fill('500');
+    await form.locator('button[type="submit"]').click();
+    await expect(owner.locator('.toast, [role="status"], [role="alert"]').filter({ hasText: 'entre 30 e 150' }).first()).toBeVisible();
+    await other.close();
+    expect(errors).toEqual([]);
+  });
 });

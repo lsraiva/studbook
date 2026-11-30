@@ -1455,6 +1455,13 @@ const server = createServer(async (req, res) => {
       // a registered horse that is no longer this player's (sold, lost) gives up its stall
       const gone = world.stalls.filter((s) => s.userId === user.id && !(stable?.horses ?? []).includes(s.horseId)).map((s) => s.horseId);
       if (gone.length) await worldChange((w) => World.forget(w, gone));
+      // the foals of mares whose breeding care was paid are registered as they are found
+      for (const [damId, care] of Object.entries(world.care ?? {})) {
+        if (care.userId !== user.id) continue;
+        const foals = (stable?.horses ?? []).map((id) => horseById(room.state, id)).filter((horse) => horse && horse.dam === damId && (horse.bornSeason ?? 0) > (care.season ?? 0) && !world.stalls.some((s) => s.horseId === horse.id));
+        const born = foals.filter((foal) => !(world.registry ?? {})[foal.id]);
+        if (born.length) await worldChange((w) => World.bornRegistered(w, { userId: user.id, damId, foals: born.map((foal) => ({ id: foal.id, name: foal.name })), now: Date.now() }));
+      }
       return send(res, 200, { world: worldPayload(user.id) });
     }
     // The league race, live: waiting for the off, the race in windows, and the finish.
@@ -1501,6 +1508,7 @@ const server = createServer(async (req, res) => {
       if (what === "grant") await worldChange((w) => World.grant(w, user.id));
       else if (what === "haras/buy") await worldChange((w) => World.buyHaras(w, user.id, String(body.harasId ?? "")));
       else if (what === "haras/rent") await worldChange((w) => World.setRent(w, user.id, String(body.harasId ?? ""), Number(body.rent)));
+      else if (what === "haras/care") await worldChange((w) => World.setCare(w, user.id, String(body.harasId ?? ""), Number(body.fee)));
       else if (what === "haras/name") await worldChange((w) => World.nameHaras(w, user.id, String(body.harasId ?? ""), body.name));
       else if (what === "register") {
         const room = roomOf(user.id);
@@ -1509,6 +1517,13 @@ const server = createServer(async (req, res) => {
         if (!horse) throw httpError(400, "that is not your horse", "owner");
         if (horse.retired) throw httpError(400, "a retired horse cannot be registered for the league", "retired");
         await worldChange((w) => World.registerHorse(w, { userId: user.id, horseId: horse.id, horseName: horse.name, harasId: String(body.harasId ?? ""), now }));
+      } else if (what === "care") {
+        const room = roomOf(user.id);
+        const stable = room ? stableOf(room.state, user.id) : null;
+        const mare = stable?.horses.includes(String(body.horseId)) ? horseById(room.state, String(body.horseId)) : null;
+        if (!mare) throw httpError(400, "that is not your horse", "owner");
+        if (mare.sex !== "F" || mare.retired) throw httpError(400, "breeding care is for a mare that can be covered", "mare");
+        await worldChange((w) => World.payCare(w, { userId: user.id, horseId: mare.id, season: room.state.season, now }));
       } else if (what === "renew") await worldChange((w) => World.renewStall(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
       else if (what === "move") await worldChange((w) => World.moveStall(w, { userId: user.id, horseId: String(body.horseId ?? ""), harasId: String(body.harasId ?? ""), now }));
       else if (what === "league/enter") {
