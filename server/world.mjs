@@ -348,6 +348,8 @@ export function worldView(world, userId, { now, nameOf = () => null } = {}) {
         owner: h.owner ? nameOf(h.owner) ?? "outro haras" : h.tier === "house" ? "a casa" : null,
         mine: h.owner === userId,
         // the owner sees who is in the stalls; others see only how many are free
+        // races won by horses stabled here: what an owner has to show a tenant
+        wins: world.league?.harasWins?.[h.id] ?? 0,
         tenants: h.owner === userId ? taken.map((s) => ({ horse: s.horseName, stable: nameOf(s.userId) ?? "—", until: s.until, own: s.userId === userId })) : undefined,
       };
     }),

@@ -133,6 +133,69 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
   ok("only the last meetings are kept on the record", long.league.meetings.filter((x) => x.state === "void").length <= League.KEEP_RUN + 1, String(long.league.meetings.length));
 }
 
+/* ---------- trophies ---------- */
+{
+  const Lease = await import("../server/lease.mjs");
+  const names = { ana: "Haras da Ana", bia: "Haras da Bia", cid: "Haras do Cid" };
+  const nameOf = (id) => names[id] ?? null;
+  // run meeting after meeting of ana's horse's class, with ana's horse first home
+  const win = (world, { horseId = "a1", rider = "ana", at }) => {
+    let w = League.ensureMeetings(world, at, opts);
+    const m = w.league.meetings.find((x) => x.state === "open" && x.closesAt > at);
+    w = League.enter(w, { userId: rider, horseId, value: VALUE[m.class], meetingId: m.id, now: at });
+    w = League.post(w, m.id);
+    return League.settle(w, m.id, { order: [{ horseId, userId: rider, name: "Alfa" }, { horseId: "hx", userId: null, name: "Casa" }], now: m.startsAt + MIN });
+  };
+  let w = start();
+  const before = JSON.stringify(w.balances);
+  ok("a world with no trophies shows none", League.trophyView(w, "ana", { nameOf }).mine.length === 0 && League.trophyView(w, "ana", { nameOf }).hall.length === 0 && League.trophiesOf(w, "a1") === 0);
+  w = win(w, { at: T0 });
+  const first = w.league.trophies ?? [];
+  ok("a horse's first win in the league leaves a trophy", first.length === 1 && first[0].kind === "firstWin" && first[0].horseId === "a1" && first[0].userId === "ana" && first[0].meetingId);
+  ok("...and a win for the haras it is stabled in", w.league.harasWins.casa === 1 && World.worldView(w, "bia", { now: T0 }).haras[0].wins === 1 && World.worldView(w, "bia", { now: T0 }).haras[1].wins === 0);
+  let t = T0;
+  for (let i = 0; i < 3; i += 1) { t += EVERY; w = win(w, { at: t }); }
+  ok("the second, third and fourth wins leave none", w.league.trophies.length === 1 && w.league.record.a1.wins === 4);
+  t += EVERY; w = win(w, { at: t });
+  ok("the fifth win leaves another", w.league.trophies.length === 2 && w.league.trophies[1].kind === "fiveWins" && w.league.harasWins.casa === 5);
+  ok("a horse that only places gets no trophy", !w.league.trophies.some((x) => x.horseId === "hx"));
+  ok("a trophy moves no token: only fees and purses did", World.audit(w).ok && JSON.stringify(start().balances) === before);
+  const seen = League.trophyView(w, "ana", { nameOf });
+  ok("the winner sees her trophies, newest first, and how many each horse holds", seen.mine.length === 2 && seen.mine[0].kind === "fiveWins" && seen.mine[0].mine === true && seen.horses.a1 === 2 && League.trophiesOf(w, "a1") === 2);
+  const others = League.trophyView(w, "bia", { nameOf });
+  ok("everybody sees them in the hall, by stable name, and no account is in it", others.mine.length === 0 && others.hall.length === 2 && others.hall[0].stable === "Haras da Ana" && others.hall[0].mine === false && !/"ana"|"bia"|"cid"/.test(JSON.stringify(others)));
+  ok("the league's view carries the trophies", League.leagueView(w, "ana", { now: t, nameOf }).trophies.mine.length === 2);
+
+  // a horse born registered that wins is a homebred winner
+  let h = start();
+  h = World.payCare(h, { userId: "ana", horseId: "a1", now: T0 });
+  h = World.bornRegistered(h, { userId: "ana", damId: "a1", foals: [{ id: "f1", name: "Cria" }], now: T0 });
+  h = World.renewStall(h, { userId: "ana", horseId: "f1", now: T0 });
+  h = win(h, { horseId: "f1", at: T0 });
+  ok("a horse born registered that wins is also a homebred winner", h.league.trophies.map((x) => x.kind).join() === "firstWin,homebred");
+
+  // on lease: the trophy is the rider's and names the owner
+  let l = start();
+  l = Lease.offer(l, { userId: "ana", horseId: "a1", share: 40, now: T0 });
+  l = Lease.take(l, { userId: "bia", horseId: "a1", now: T0 });
+  l = win(l, { rider: "bia", at: T0 });
+  ok("a win on lease is the rider's trophy, and the owner sees it as her horse's", l.league.trophies[0].userId === "bia" && l.league.trophies[0].ownerId === "ana" && League.trophyView(l, "bia", { nameOf }).mine[0].mine === true && League.trophyView(l, "ana", { nameOf }).mine[0].owned === true && League.trophyView(l, "ana", { nameOf }).mine[0].stable === "Haras da Bia" && League.trophyView(l, "cid", { nameOf }).mine.length === 0);
+  ok("...and the market tells how many trophies a horse holds", Lease.leaseView(Lease.offer(Lease.end(l, { userId: "ana", horseId: "a1", now: T0 + DAY }), { userId: "ana", horseId: "a1", share: 40, now: T0 + DAY }), "cid", { now: T0 + DAY }).market[0].trophies === 1);
+
+  // the month's podium
+  let m = start();
+  m = League.closeMonth(m, Date.UTC(2026, 10, 30, 12));
+  m.league.points["2026-11"] = { ana: 30, bia: 20, cid: 10 };
+  const closed = League.closeMonth(m, Date.UTC(2026, 11, 1, 0, 0, 5));
+  const podium = closed.league.trophies;
+  ok("when a month closes its first three keep a trophy each", podium.map((x) => `${x.kind}:${x.userId}`).join() === "monthChampion:ana,monthSecond:bia,monthThird:cid" && podium.every((x) => x.month === "2026-11") && podium[0].points === 30);
+  ok("a month's trophy is seen with its month and points", League.trophyView(closed, "ana", { nameOf }).mine[0].month === "2026-11" && League.trophyView(closed, "ana", { nameOf }).mine[0].points === 30);
+  const nobody = structuredClone(m); nobody.league.points = {};
+  ok("a month nobody scored in gives no trophy", !(League.closeMonth(nobody, Date.UTC(2026, 11, 1, 0, 0, 5)).league.trophies ?? []).length);
+  const dry = structuredClone(m); dry.balances.faucet += dry.balances.burned; dry.books.faucet.x = dry.balances.burned; dry.books.burned.x = -dry.balances.burned; dry.balances.burned = 0;
+  ok("a month with points and no pool still gives its trophies", League.closeMonth(dry, Date.UTC(2026, 11, 1, 0, 0, 5)).league.trophies.length === 3 && League.closeMonth(dry, Date.UTC(2026, 11, 1, 0, 0, 5)).league.closed["2026-11"].pool === 0);
+}
+
 /* ---------- the month's prize ---------- */
 {
   const NOV = Date.UTC(2026, 10, 30, 12), DEC = Date.UTC(2026, 11, 1, 0, 0, 5), JAN = Date.UTC(2027, 0, 1, 0, 0, 5);
@@ -255,6 +318,7 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
     const place = result.result.order.find((r) => r.mine);
     ok("server: the balance is the fee out and the prize in", w.balance === before - League.ENTRY_FEE + place.prize, `${before} - 50 + ${place.prize} = ${w.balance}`);
     ok("server: her horse has a league record", w.league.record[ana.horse.id].starts === 1);
+    ok("server: the trophies follow the result: a first win leaves one, anything else none", place.place === 1 ? w.league.trophies.mine.some((t) => t.kind === "firstWin" && t.mine) && w.league.trophies.horses[ana.horse.id] === 1 : w.league.trophies.mine.length === 0, JSON.stringify(w.league.trophies));
     ok("server: the runners of the house are named as such", result.result.order.some((r) => r.house && r.stable === "a casa"));
     const metrics = (await api("/api/metrics")).json.world;
     ok("server: the token still adds up, and racing minted nothing", metrics.audit === true && metrics.minted === 3 * World.FAUCET, JSON.stringify(metrics));
