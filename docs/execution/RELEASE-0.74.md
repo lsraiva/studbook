@@ -1,6 +1,6 @@
 # Release 0.74.0 — certificates at the haras
 
-State: **not deployed** (branch `feat/haras-services-20261201`).
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `357ffc5c99b86b20bb01b06cd29c956a16864607`. Pre-deploy backup `20261130T201334Z` (SHA256 `7a429d6b…46e0`, matched on the machine), restore tested: 24 accounts, 807 horses, 0 problems; the restored `world.json` loaded with the new rules, every haras had a certificate fee and its audit passed. After the deploy the world is as it was before it (20,000 minted, 0 emitted, 1,612 burned, 10 horses registered, audit true); `/api/world/certify` asks for a sign-in. Not yet used by a person in production.
 
 Sixth release of stage 2 of `docs/MONETIZATION-PLAN.md`: the third thing a haras sells, after the stall (0.69) and breeding care (0.71). Part of the world (`STUDBOOK_WORLD=test`), in the test token.
 
