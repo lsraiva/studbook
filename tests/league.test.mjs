@@ -133,6 +133,54 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
   ok("only the last meetings are kept on the record", long.league.meetings.filter((x) => x.state === "void").length <= League.KEEP_RUN + 1, String(long.league.meetings.length));
 }
 
+/* ---------- the month's prize ---------- */
+{
+  const NOV = Date.UTC(2026, 10, 30, 12), DEC = Date.UTC(2026, 11, 1, 0, 0, 5), JAN = Date.UTC(2027, 0, 1, 0, 0, 5);
+  ok("the pool is 1.5 times the burn, never above the cap, never below nothing", League.monthPool(0) === 0 && League.monthPool(100) === 150 && League.monthPool(333) === 499 && League.monthPool(1_000_000) === League.MONTH_CAP && League.monthPool(-5) === 0);
+  const shares = League.monthShares({ a: 30, b: 20, c: 10 }, 100);
+  ok("the pool is shared in proportion to points, and rounding goes to the leader", shares.map((r) => r.amount).join() === "51,33,16" && shares.reduce((n, r) => n + r.amount, 0) === 100, JSON.stringify(shares));
+  const crowd = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`u${String(i).padStart(2, "0")}`, 20 - i]));
+  ok("only the first ten of the table share it", League.monthShares(crowd, 1000).length === League.MONTH_PLACES && League.monthShares(crowd, 1000).reduce((n, r) => n + r.amount, 0) === 1000);
+  ok("a tie is broken the same way every time, and nobody without points is paid", League.monthShares({ b: 5, a: 5, z: 0 }, 11).map((r) => `${r.userId}${r.amount}`).join() === "a6,b5");
+  ok("no pool, or no points: nothing to pay", League.monthShares({ a: 3 }, 0)[0].amount === 0 && League.monthShares({}, 500).length === 0);
+
+  // a month is played and closed
+  let w = start();
+  w = League.closeMonth(w, NOV);
+  ok("the first look notes the month, counting everything burned so far", w.league.season.month === "2026-11" && w.league.season.burnedAtStart === 0 && League.burnedThisMonth(w) === w.balances.burned);
+  ok("asking again in the same month changes nothing", League.closeMonth(w, NOV + 60 * MIN) === w);
+  w.league.points["2026-11"] = { ana: 30, bia: 20, cid: 10 };
+  const burned = w.balances.burned;                 // three registrations and their first rents
+  const pool = League.monthPool(burned);
+  const before = { ...w.balances };
+  const view = League.leagueView(w, "bia", { now: NOV, nameOf: (id) => ({ ana: "Haras da Ana", bia: "Haras da Bia" })[id] ?? null });
+  ok("while it is played, the table shows what each would win if it ended now", view.prize.pool === pool && view.prize.burned === burned && view.table[0].prize === League.monthShares(w.league.points["2026-11"], pool)[0].amount && view.prize.endsAt === Date.UTC(2026, 11, 1) && view.last === null);
+  const closed = League.closeMonth(w, DEC);
+  const paid = closed.league.closed["2026-11"];
+  ok("when the month turns, it is closed and its prize paid", paid.pool === pool && paid.burned === burned && closed.balances.ana - before.ana === paid.paid[0].amount && closed.balances.bia - before.bia === paid.paid[1].amount && closed.balances.cid - before.cid === paid.paid[2].amount, JSON.stringify(paid));
+  ok("the prize is emitted, and the token still adds up", World.supply(closed).emitted === pool && World.supply(closed).minted === World.supply(w).minted + pool && closed.balances.rewards === -pool && World.audit(closed).ok);
+  ok("it is in each winner's books as the month's prize", closed.books.ana.monthPrize === paid.paid[0].amount && closed.books.rewards.emission === -pool);
+  ok("the new month starts counting its own burn from nothing", closed.league.season.month === "2026-12" && League.burnedThisMonth(closed) === 0 && League.leagueView(closed, "ana", { now: DEC }).prize.pool === 0);
+  ok("a month is closed once", League.closeMonth(closed, DEC + MIN) === closed);
+  const seen = League.leagueView(closed, "bia", { now: DEC, nameOf: (id) => ({ ana: "Haras da Ana", bia: "Haras da Bia" })[id] ?? null });
+  ok("the last month's prize is shown, by stable name, with no account in it", seen.last.month === "2026-11" && seen.last.pool === pool && seen.last.paid[0].stable === "Haras da Ana" && seen.last.paid[1].mine === true && !/"ana"|"bia"|"cid"/.test(JSON.stringify(seen)));
+
+  // the rule holds at the edges
+  const quiet = League.closeMonth(closed, JAN);
+  ok("a month in which nothing was burned emits nothing", quiet.league.closed["2026-12"].pool === 0 && World.supply(quiet).emitted === pool && World.audit(quiet).ok);
+  const busy = structuredClone(w); busy.balances.burned += 50_000; busy.balances.faucet -= 50_000; busy.books.burned.x = 50_000; busy.books.faucet.x = -50_000;
+  ok("a month of heavy burning emits the cap and no more", League.closeMonth(busy, DEC).league.closed["2026-11"].pool === League.MONTH_CAP && World.audit(League.closeMonth(busy, DEC)).ok);
+  const empty = structuredClone(w); empty.league.points = {};
+  ok("a month nobody scored in emits nothing, whatever was burned", League.closeMonth(empty, DEC).league.closed["2026-11"].pool === 0 && World.supply(League.closeMonth(empty, DEC)).emitted === 0);
+  ok("a clock that goes backwards closes nothing", League.closeMonth(closed, NOV) === closed);
+  // a world that scored before the calendar existed (production, 0.70 to 0.72)
+  const old = start(); old.league.points["2026-11"] = { ana: 10 };
+  const first = League.closeMonth(old, DEC);
+  ok("points scored before the calendar existed are not forgotten: that month is noted first", first.league.season.month === "2026-11" && !first.league.closed);
+  const second = League.closeMonth(first, DEC);
+  ok("...and closed and paid at the next look", second.league.closed["2026-11"].paid[0].userId === "ana" && second.balances.ana === old.balances.ana + League.monthPool(old.balances.burned) && second.league.season.month === "2026-12" && World.audit(second).ok);
+}
+
 /* ---------------------------------------------------------------- the server */
 {
   const { spawn } = await import("node:child_process");
@@ -214,6 +262,47 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
     ok("server: nothing is left held in stakes without a meeting to answer for it", (disk.balances.stakes ?? 0) === disk.league.meetings.filter((m) => m.state === "open" || m.state === "posted").reduce((n, m) => n + m.entries.reduce((k, e) => k + e.paid, 0), 0));
   } catch (error) {
     ok("server: the league flow ran without an exception", false, error.stack ?? String(error));
+  } finally {
+    child.kill("SIGKILL");
+    await sleep(250);
+    await rm(dataDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/* ---------- the server closes a month ---------- */
+{
+  const { spawn } = await import("node:child_process");
+  const { mkdtemp, rm, readFile, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const dataDir = await mkdtemp(join(tmpdir(), "studbook-month-"));
+  const port = 9990 + Math.floor(Math.random() * 9);
+  const base = `http://127.0.0.1:${port}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // a world left by last month: two stables scored, 400 were burned in it
+  let seed = World.grant(World.grant(World.freshWorld(), "u-ana"), "u-bia");
+  World.move(seed, "u-ana", "burned", 400, "register");
+  const lastMonth = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() - 1, 15)).toISOString().slice(0, 7);
+  seed.league = { meetings: [], points: { [lastMonth]: { "u-ana": 30, "u-bia": 10 } }, record: {}, season: { month: lastMonth, burnedAtStart: 0 } };
+  await writeFile(join(dataDir, "world.json"), JSON.stringify(seed));
+  const child = spawn(process.execPath, [join(root, "server/index.mjs")], { env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, SOLO_SECONDS: "3600", DEV_MAIL: "1", STUDBOOK_WORLD: "test" }, stdio: ["ignore", "pipe", "pipe"] });
+  child.stderr.on("data", (d) => process.stderr.write(d));
+  try {
+    for (let i = 0; i < 80; i += 1) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* not up yet */ } await sleep(100); }
+    let disk = null;
+    for (let i = 0; i < 60; i += 1) { disk = JSON.parse(await readFile(join(dataDir, "world.json"), "utf8")); if (disk.league?.closed?.[lastMonth]) break; await sleep(250); }
+    const paid = disk.league?.closed?.[lastMonth];
+    ok("server: a month that ended while the server was away is closed at its first tick", Boolean(paid) && paid.pool === 600 && paid.burned === 400, JSON.stringify(paid ?? disk.league?.season));
+    ok("server: ...and paid in proportion to points", disk.balances["u-ana"] === World.FAUCET - 400 + 450 && disk.balances["u-bia"] === World.FAUCET + 150 && World.audit(disk).ok);
+    const metrics = (await (await fetch(`${base}/api/metrics`)).json()).world;
+    ok("server: the operator sees what was emitted", metrics.emitted === 600 && metrics.minted === 2 * World.FAUCET + 600 && metrics.audit === true, JSON.stringify(metrics));
+    const reg = await (await fetch(`${base}/api/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "mes@studbook.test", password: "correct horse battery" }) })).json();
+    const seen = (await (await fetch(`${base}/api/world`, { headers: { authorization: `Bearer ${reg.token}` } })).json()).world;
+    ok("server: a player is shown the month's prize so far and last month's, with no account in it", seen.league.prize.cap === League.MONTH_CAP && seen.league.prize.pool === 0 && seen.league.last?.month === lastMonth && seen.league.last.pool === 600 && !/u-ana|u-bia/.test(JSON.stringify(seen)), JSON.stringify(seen.league.last));
+  } catch (error) {
+    ok("server: the month flow ran without an exception", false, error.stack ?? String(error));
   } finally {
     child.kill("SIGKILL");
     await sleep(250);

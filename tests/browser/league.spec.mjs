@@ -46,6 +46,10 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   await expect(panel.locator('.league-meeting').first()).toBeVisible({ timeout: 30000 });
   await expect(panel).toContainText('Próximas reuniões');
   await expect(panel).toContainText('80% viram bolsa');
+  // the month's prize: the pool so far, its rule and when it closes
+  await expect(panel.locator('#month-prize')).toContainText('Prêmio do mês, se fechasse agora');
+  await expect(panel.locator('#month-prize')).toContainText('teto de 10,000 $STUD');
+  await expect(panel.locator('#month-prize .countdown')).toBeVisible();
   // each meeting names its class, its course and when it is off
   await expect(panel.locator('.league-meeting h4').first()).toContainText(/Classe [ABC] · /);
   await expect(panel.locator('.league-meeting .countdown').first()).toBeVisible();
@@ -87,11 +91,17 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   await expect(panel.locator('.league-result').first()).toBeVisible({ timeout: 30000 });
   await expect(panel.locator('.league-result').first()).toContainText('bolsa');
   await expect(panel.locator('.league-result ol li')).toHaveCount(4);
+  // the table now shows what each stable would win of the month's prize
+
   const world = JSON.parse(await readFile(join(dataDir, 'world.json'), 'utf8'));
   expect(Object.values(world.balances).reduce((n, v) => n + v, 0)).toBe(0);
   const run = world.league.meetings.find((m) => m.state === 'run');
   expect(run.result.order.length).toBe(8);
   expect(run.result.order.filter((r) => !r.house).length).toBe(1);
+  // (when this player's horse finished in the first four: otherwise nobody has points yet)
+  const monthTable = panel.locator('table[aria-label="Tabela do mês"]');
+  if (run.result.order.some((r) => !r.house && r.place <= 4)) await expect(monthTable.locator('thead')).toContainText('Prêmio hoje');
+  else await expect(monthTable).toHaveCount(0);
   if (shots) await panel.screenshot({ path: `${shots}/league-result.png` });
   expect(errors).toEqual([]);
 });

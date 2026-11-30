@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.72.0";
-import { paintCoat } from "./coat-portrait.js?v=0.72.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.72.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.72.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.73.0";
+import { paintCoat } from "./coat-portrait.js?v=0.73.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.73.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.73.0";
 
 import {
   applyAction,
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.72.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.73.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2661,7 +2661,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.72.0");
+      module ??= await import("./registry-card.js?v=0.73.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2725,7 +2725,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.72.0");
+  recapModule ??= import("./recap.js?v=0.73.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2840,7 +2840,7 @@ let worldData = null;
 let worldLoading = false;
 let worldAsked = 0;
 const stud = (n) => `${nf(n)} $STUD`;
-const WORLD_KIND = { faucet: "Torneira de teste", harasSale: "Compra de haras", register: "Registro de cavalo", stall: "Aluguel de baia", rent: "Aluguel recebido", care: "Cuidado na cruza", careFee: "Cuidado na cruza recebido", entry: "Inscrições", prize: "Prêmios", leasePrize: "Prêmios de cavalo arrendado" };
+const WORLD_KIND = { faucet: "Torneira de teste", harasSale: "Compra de haras", register: "Registro de cavalo", stall: "Aluguel de baia", rent: "Aluguel recebido", care: "Cuidado na cruza", careFee: "Cuidado na cruza recebido", entry: "Inscrições", prize: "Prêmios", leasePrize: "Prêmios de cavalo arrendado", monthPrize: "Prêmio do mês" };
 function daysLeft(until) {
   const ms = until - Date.now();
   if (ms <= 0) return "vencida";
@@ -2923,14 +2923,27 @@ function renderLeague(w) {
     `<article class="league-result"><h4>Classe ${esc(m.class)} · ${esc(LEAGUE_GOING[m.going] ?? m.going)} · bolsa ${esc(stud(m.result.purse))}</h4><ol>` +
     m.result.order.slice(0, 4).map((row) => `<li class="${row.mine ? "mine" : ""}"><b>${esc(row.name)}</b> <span>${esc(row.stable)}</span> <em>${row.prize ? esc(stud(row.prize)) : "—"}${row.mine && row.rider !== undefined ? ` · sua parte ${esc(stud(row.rider))}` : ""}</em></li>`).join("") +
     `</ol>${m.result.order.some((row) => row.mine && row.place > 4) ? `<p class="hint">O seu chegou em ${nf(m.result.order.find((row) => row.mine).place)}.º.</p>` : ""}</article>`;
+  const P = l.prize;
+  const monthName = (m) => { const [y, mo] = String(m).split("-"); return `${["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"][Number(mo) - 1] ?? mo} de ${y}`; };
   const table = l.table.length
-    ? `<table aria-label="Tabela do mês"><thead><tr><th scope="col">Haras</th><th scope="col">Pontos</th></tr></thead><tbody>${l.table.map((row) => `<tr class="${row.mine ? "mine" : ""}"><th scope="row">${esc(row.stable)}</th><td>${nf(row.points)}</td></tr>`).join("")}</tbody></table>`
+    ? `<table aria-label="Tabela do mês"><thead><tr><th scope="col">Haras</th><th scope="col">Pontos</th>${P ? `<th scope="col">Prêmio hoje</th>` : ""}</tr></thead><tbody>${l.table.map((row) => `<tr class="${row.mine ? "mine" : ""}"><th scope="row">${esc(row.stable)}</th><td>${nf(row.points)}</td>${P ? `<td>${row.prize ? esc(stud(row.prize)) : "—"}</td>` : ""}</tr>`).join("")}</tbody></table>`
     : `<p class="hint">Ninguém pontuou neste mês ainda. Os quatro primeiros de cada reunião marcam 10, 6, 4 e 2 pontos.</p>`;
+  const prize = P
+    ? `<div class="month-prize" id="month-prize"><div><span class="world-eyebrow">Prêmio do mês, se fechasse agora</span><b>${esc(stud(P.pool))}</b></div>` +
+      `<p class="world-note">Fecha em <span class="countdown" data-closes="${P.endsAt}" role="timer">${remaining(P.endsAt)}</span>. O prêmio é ${String(P.ratio).replace(".", ",")} vez o que foi queimado no mês (${esc(stud(P.burned))} até agora), com teto de ${esc(stud(P.cap))}, dividido entre os ${nf(P.places)} primeiros haras da tabela na proporção dos pontos. É o único token novo que o jogo cria: mês sem uso não cria nada.</p></div>`
+    : "";
+  const last = l.last
+    ? `<div class="month-last"><h4>Prêmio de ${esc(monthName(l.last.month))}: ${esc(stud(l.last.pool))}</h4>` +
+      (l.last.paid.length
+        ? `<ol>${l.last.paid.map((row) => `<li class="${row.mine ? "mine" : ""}"><b>${esc(row.stable)}</b> <span>${nf(row.points)} pontos</span> <em>${esc(stud(row.amount))}</em></li>`).join("")}</ol>`
+        : `<p class="hint">Ninguém pontuou naquele mês.</p>`) +
+      `</div>`
+    : "";
   return `<h3>Próximas reuniões</h3>` +
     `<p class="world-note">Uma reunião a cada ${nf(Math.round(l.every / 60_000))} minutos, por classe. A inscrição custa ${esc(stud(l.fee))}: 80% viram bolsa, 10% são queimados e 10% vão para a tesouraria. A bolsa de prêmios completa o prêmio, que paga os quatro primeiros (50, 25, 15 e 10%). A casa completa o campo até ${nf(l.field)} cavalos.</p>` +
     `<div class="league-card">${l.upcoming.map(meeting).join("") || `<p class="hint">Nenhuma reunião marcada.</p>`}</div>` +
     (l.results.length ? `<h3>Últimos resultados</h3><div class="league-results">${l.results.map(result).join("")}</div>` : "") +
-    `<h3>Tabela de ${esc(l.month)}</h3>` + table;
+    `<h3>Tabela de ${esc(monthName(l.month))}</h3>` + prize + table + last;
 }
 function renderWorld(force = false) {
   const host = el("world");
@@ -3611,7 +3624,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.72.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.73.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -3751,6 +3764,7 @@ function remaining(closesAt) {
   const hours = Math.floor(ms / 3_600_000);
   const minutes = Math.floor((ms % 3_600_000) / 60_000);
   const seconds = Math.floor((ms % 60_000) / 1000);
+  if (hours >= 48) return `${Math.floor(hours / 24)} dias ${hours % 24}h`;
   return hours ? `${hours}h ${minutes}m` : minutes ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 

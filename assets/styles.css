@@ -2120,6 +2120,14 @@
       .world-tag.care { color: var(--brass); border-color: var(--brass); }
       #world tr.at-foot td { color: var(--muted); }
       #world td .tiny + .tiny { margin-left: var(--space-2); }
+      .month-prize { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); margin-bottom: var(--space-3); }
+      .month-prize b { display: block; font-size: var(--step-2); color: var(--brass); }
+      .month-prize .world-note { margin-bottom: 0; }
+      .month-last { margin-top: var(--space-4); }
+      .month-last h4 { margin: 0 0 var(--space-2); font-size: var(--step-0); }
+      .month-last ol { margin: 0; padding-left: 1.4rem; display: grid; gap: var(--space-1); font-size: var(--step--1); }
+      .month-last li span { color: var(--dim); } .month-last li em { font-style: normal; color: var(--brass); }
+      .month-last li.mine b { color: var(--brass); }
       .lease-list { list-style: none; margin: var(--space-2) 0; padding: 0; display: grid; gap: var(--space-2); }
       .lease-row { display: flex; gap: var(--space-3); justify-content: space-between; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); }
       .lease-row.riding { border-color: var(--brass); }
