@@ -139,6 +139,9 @@
       .stack { display: grid; gap: 0.7rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
       .grid > *, .stack > *, .panel { min-width: 0; }
       #ranking { max-width: 100%; overflow-x: auto; }
+      /* the tokens table: five columns do not fit a phone with a long name, so the receipt (a hash) gives way */
+      #tokens { max-width: 100%; overflow-x: auto; }
+      @media (max-width: 520px) { #tokens th:nth-child(4), #tokens td:nth-child(4) { display: none; } }
       #yard-filters { flex-wrap: wrap; }
       #yard-filters > * { min-width: 0; max-width: 100%; }
       @media (max-width: 620px) {
