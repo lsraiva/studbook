@@ -148,6 +148,28 @@ const T0 = 1_800_000_000_000;
     ok("a horse registered for the fee is in the registry too", w.registry.x1.how === "fee");
   }
 
+  // certificates
+  {
+    ok("a certificate costs the top of its band at the house, the default at a new haras", World.certOf(w.haras[0]) === World.CERT_BAND.max && World.certOf(w.haras[1]) === World.DEFAULT_CERT);
+    const old = structuredClone(w); for (const h of old.haras) delete h.cert; delete old.registry;
+    ok("a world saved before certificates has a fee for every haras and no certificate", World.certOf(old.haras[1]) === World.DEFAULT_CERT && World.certificateOf(old, "x1") === null && World.worldView(old, "bia", { now: T0 }).registered[0].cert === null);
+    let c = World.setCert(w, "ana", "h001", 30);
+    ok("the owner sets the certificate fee inside its band", c.haras.find((h) => h.id === "h001").cert === 30 && refused(() => World.setCert(w, "bia", "h001", 30), "owner") && refused(() => World.setCert(w, "ana", "h001", 19), "band") && refused(() => World.setCert(w, "ana", "h001", 101), "band"));
+    const sheet = { value: 6.21, class: "B", age: 3, courses: [{ going: "mile", score: 6.4 }, { going: "classic", score: 6.3 }, { going: "sprint", score: 6.1 }] };
+    const before = { bia: c.balances.bia, ana: c.balances.ana, burned: World.supply(c).burned };
+    const genes = JSON.stringify(c.stalls);
+    c = World.certify(c, { userId: "bia", horseId: "x1", sheet, now: T0 + DAY });
+    ok("a certificate is paid to the haras the horse is in, split as a rent is", c.balances.bia === before.bia - 30 && c.balances.ana === before.ana + 22 && World.supply(c).burned === before.burned + 3 && c.books.bia.certify === -30 && c.books.ana.certifyFee === 22 && World.audit(c).ok);
+    ok("it is kept in the registry, dated, and changes nothing else of the horse", c.registry.x1.cert.at === T0 + DAY && c.registry.x1.cert.value === 6.21 && c.registry.x1.how === "fee" && JSON.stringify(c.stalls) === genes);
+    const read = World.certificateOf(c, "x1");
+    ok("anybody shown the horse reads it, signed by the haras's name", read.value === 6.21 && read.class === "B" && read.courses.length === 3 && read.haras === c.haras.find((h) => h.id === "h001").name && !("paid" in read) && !("harasId" in read));
+    ok("it is on the owner's view of her horse", World.worldView(c, "bia", { now: T0 + DAY }).registered[0].cert.value === 6.21 && World.worldView(c, "bia", { now: T0 + DAY }).haras.find((h) => h.id === "h001").cert === 30);
+    const again = World.certify(c, { userId: "bia", horseId: "x1", sheet: { ...sheet, value: 6.4, age: 4 }, now: T0 + 2 * DAY });
+    ok("a newer certificate replaces the older, and is paid again", again.registry.x1.cert.value === 6.4 && again.registry.x1.cert.at === T0 + 2 * DAY && again.balances.bia === before.bia - 60);
+    ok("only its owner certifies a horse, registered, in a paid stall", refused(() => World.certify(w, { userId: "ana", horseId: "x1", sheet, now: T0 }), "owner") && refused(() => World.certify(w, { userId: "bia", horseId: "zz", sheet, now: T0 }), "registered") && refused(() => World.certify(w, { userId: "bia", horseId: "x1", sheet, now: T0 + 30 * DAY }), "stall"));
+    ok("a certificate outlives the stall: the horse that is gone keeps its line in the registry", World.forget(c, ["x1"]).registry.x1.cert.value === 6.21);
+  }
+
   // a forged world is found
   const forged = structuredClone(w); forged.balances.bia += 500;
   ok("a balance changed outside the moves does not add up", World.audit(forged).ok === false);
@@ -280,8 +302,14 @@ await withServer({ STUDBOOK_WORLD: "test", SOLO_SECONDS: "1", LIVE_SPEED: "40" }
   } else {
     ok("server: (the starter covering could not be used; the birth is covered by the rules above)", true);
   }
+  // a certificate, read from the horse by the server
+  const fresh = (await api("/api/world", { token })).json.world;
+  const certified = await api("/api/world/certify", { method: "POST", token, body: { horseId: mare.id } });
+  const sheet = certified.json.world?.registered.find((r) => r.horseId === mare.id)?.cert;
+  ok("server: a certificate is paid at the haras's fee and states the horse's rating, class and three best courses", certified.status === 200 && certified.json.world.balance === fresh.balance - World.HOUSE_CERT && typeof sheet?.value === "number" && ["A", "B", "C"].includes(sheet.class) && sheet.courses.length === 3 && sheet.courses[0].score >= sheet.courses[2].score && sheet.haras === "Haras da Casa", JSON.stringify(sheet ?? certified.json.error));
+  ok("server: nobody certifies a horse that is not hers", (await api("/api/world/certify", { method: "POST", token, body: { horseId: "h999999" } })).status === 400);
   const disk = JSON.parse(await readFile(join(dataDir, "world.json"), "utf8"));
-  ok("server: the world still adds up after the care", World.audit(disk).ok);
+  ok("server: the world still adds up after the care and the certificate", World.audit(disk).ok && disk.registry[mare.id].cert.value === sheet?.value);
 });
 
 console.log(bad ? `\n${bad} world case(s) failed.` : "\nworld cases passed.");

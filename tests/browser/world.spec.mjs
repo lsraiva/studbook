@@ -156,6 +156,15 @@ test.describe('online, with the world switched on', () => {
     await expect(care).toHaveCount(0);
     await expect(panel.locator('#world-balance')).not.toHaveText(before);
     await expect(panel.locator('.world-books')).toContainText('Cuidado na cruza: −60 $STUD');
+    // a certificate: the haras signs the horse's rating, class and best courses
+    const certify = panel.locator(`[data-world-certify="${mare.id}"]`);
+    await expect(certify).toHaveText('Certificar · 50 $STUD');
+    await certify.click();
+    await expect(panel.locator('.world-tag.cert')).toContainText('certificado · nota');
+    await expect(panel.locator('.cert-list li')).toContainText(/nota \d,\d\d · Classe [ABC] · melhores pistas: /);
+    await expect(panel.locator('.cert-list li')).toContainText('Haras Nº 5');
+    await expect(panel.locator(`[data-world-certify="${mare.id}"]`)).toHaveText('Novo certificado · 50 $STUD');
+    await expect(panel.locator('.world-books')).toContainText('Certificados: −50 $STUD');
     if (shots) await panel.screenshot({ path: `${shots}/world-care.png` });
     // the owner's side: what the care earned her, and the fee she can change
     const other = await page.context().browser().newContext();
@@ -164,6 +173,7 @@ test.describe('online, with the world switched on', () => {
     await owner.goto(`${base}/play#ledger`);
     const mine = owner.locator('#world-panel');
     await expect(mine.locator('#world-care-earned')).toHaveText('42 $STUD', { timeout: 20000 });
+    await expect(mine.locator('#world-cert-earned')).toHaveText('36 $STUD');
     const form = mine.locator('form[data-world-haras="h005"]');
     await form.locator('input[name="care"]').fill('90');
     await form.locator('button[type="submit"]').click();

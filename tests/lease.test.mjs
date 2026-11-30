@@ -47,6 +47,13 @@ function start() {
   ok("nobody takes her own horse, or one that is not on offer", refused(() => Lease.take(w, { userId: "ana", horseId: "a1", now: T0 }), "own") && refused(() => Lease.take(w, { userId: "bia", horseId: "a2", now: T0 }), "offer"));
   ok("a horse whose stall has lapsed cannot be taken", refused(() => Lease.take(w, { userId: "bia", horseId: "a1", now: T0 + 8 * DAY }), "stall"));
 
+  // a certificate is part of what the market tells
+  {
+    const sheet = { value: 5.52, class: "B", age: 3, courses: [{ going: "mile", score: 5.9 }] };
+    const cw = World.certify(w, { userId: "ana", horseId: "a1", sheet, now: T0 });
+    ok("a certified horse shows its certificate on the market, an uncertified one none", Lease.leaseView(cw, "bia", { now: T0 }).market[0].cert.value === 5.52 && Lease.leaseView(w, "bia", { now: T0 }).market[0].cert === null);
+  }
+
   // seen from each side while it is on offer
   const names = { ana: "Haras da Ana", bia: "Haras da Bia" };
   const see = (world, who, now = T0) => Lease.leaseView(world, who, { now, nameOf: (id) => names[id] ?? null, infoOf: () => ({ class: "B", age: 3, sex: "M" }) });

@@ -12,6 +12,8 @@
  *   - a stall is rented by the week from the haras's owner, at the owner's price (inside a band);
  *   - every rent is split: 70% owner, 15% treasury, 10% burned, 5% prize pool;
  *   - a haras is bought from a limited stock: 80% to the company, 20% to the prize pool;
+ *   - a haras certifies a registered horse at its owner's price: a dated sheet of the horse's
+ *     rating, class and best courses, which anybody shown the horse may then read;
  *   - a haras offers breeding care at its owner's price: paid for a registered mare stabled
  *     there, split as a rent is, it makes her next foal a registered horse from birth.
  *
@@ -32,6 +34,11 @@ export const HOUSE_RENT = RENT_BAND.max; // the house charges the top of the ban
 export const CARE_BAND = Object.freeze({ min: 30, max: 150 }); // breeding care, per foal
 export const HOUSE_CARE = CARE_BAND.max;
 export const DEFAULT_CARE = 80;
+export const CERT_BAND = Object.freeze({ min: 20, max: 100 }); // a certificate
+export const HOUSE_CERT = CERT_BAND.max;
+export const DEFAULT_CERT = 50;
+/** A haras's fee for a certificate (the default for a haras made before the service, the house the top). */
+export const certOf = (haras) => haras.cert ?? (haras.tier === "house" ? HOUSE_CERT : DEFAULT_CERT);
 /** A haras's breeding-care fee (haras made before the service existed charge the default, the house the top). */
 export const careOf = (haras) => haras.care ?? (haras.tier === "house" ? HOUSE_CARE : DEFAULT_CARE);
 export const STALL_DAYS = 7;
@@ -58,9 +65,9 @@ export const refuse = (message, code) => { throw new WorldError(message, code); 
 
 /** A new world: the house's haras, and the first lot of small ones for sale. */
 export function freshWorld({ lot = 12 } = {}) {
-  const haras = [{ id: "casa", tier: "house", name: "Haras da Casa", stalls: TIERS.house.stalls, owner: null, rent: HOUSE_RENT, care: HOUSE_CARE, price: null }];
+  const haras = [{ id: "casa", tier: "house", name: "Haras da Casa", stalls: TIERS.house.stalls, owner: null, rent: HOUSE_RENT, care: HOUSE_CARE, cert: HOUSE_CERT, price: null }];
   for (let i = 1; i <= lot; i += 1) {
-    haras.push({ id: `h${String(i).padStart(3, "0")}`, tier: "small", name: `Haras Nº ${i}`, stalls: TIERS.small.stalls, owner: null, rent: Math.round((RENT_BAND.min + RENT_BAND.max) / 2), care: DEFAULT_CARE, price: TIERS.small.price });
+    haras.push({ id: `h${String(i).padStart(3, "0")}`, tier: "small", name: `Haras Nº ${i}`, stalls: TIERS.small.stalls, owner: null, rent: Math.round((RENT_BAND.min + RENT_BAND.max) / 2), care: DEFAULT_CARE, cert: DEFAULT_CERT, price: TIERS.small.price });
   }
   return { version: WORLD_VERSION, balances: {}, books: {}, granted: {}, haras, stalls: [], registry: {}, care: {}, leases: {} };
 }
@@ -127,6 +134,16 @@ export function setRent(world, userId, harasId, rent) {
   if (!Number.isInteger(rent) || rent < RENT_BAND.min || rent > RENT_BAND.max) refuse(`the rent is between ${RENT_BAND.min} and ${RENT_BAND.max} $STUD a week`, "band");
   const next = copy(world);
   harasOf(next, harasId).rent = rent;
+  return next;
+}
+
+/** The owner sets the fee for a certificate, inside its band. */
+export function setCert(world, userId, harasId, fee) {
+  const haras = harasOf(world, harasId);
+  if (haras.owner !== userId) refuse("only the owner sets the certificate fee", "owner");
+  if (!Number.isInteger(fee) || fee < CERT_BAND.min || fee > CERT_BAND.max) refuse(`a certificate costs between ${CERT_BAND.min} and ${CERT_BAND.max} $STUD`, "band");
+  const next = copy(world);
+  harasOf(next, harasId).cert = fee;
   return next;
 }
 
@@ -217,6 +234,28 @@ export function moveStall(world, { userId, horseId, harasId, now }) {
 }
 
 /**
+ * A certificate: the haras a registered horse is stabled in examines it and signs a dated sheet
+ * (`sheet`: its rating, class, age and best courses, as the server reads them from the horse).
+ * It is kept in the registry for good and replaced by a newer one; it changes nothing in the horse.
+ */
+export function certify(world, { userId, horseId, sheet, now }) {
+  const stall = world.stalls.find((s) => s.horseId === horseId) ?? refuse("that horse is not registered", "registered");
+  if (stall.userId !== userId) refuse("that is not your horse", "owner");
+  if (stall.atFoot || stall.until <= now) refuse("a horse is certified in a stall that is paid up", "stall");
+  const haras = harasOf(world, stall.harasId);
+  const next = copy(world);
+  payHaras(next, userId, harasOf(next, haras.id), certOf(haras), "certify", "certifyFee");
+  const entry = ((next.registry ??= {})[horseId] ??= { by: userId, at: stall.since, how: "fee" });
+  entry.cert = { at: now, harasId: haras.id, paid: certOf(haras), value: sheet.value, class: sheet.class, age: sheet.age, courses: sheet.courses };
+  return next;
+}
+/** A horse's certificate as anybody shown the horse may read it, or null. */
+export function certificateOf(world, horseId) {
+  const cert = (world.registry ?? {})[horseId]?.cert;
+  return cert ? { at: cert.at, haras: world.haras.find((h) => h.id === cert.harasId)?.name ?? "—", value: cert.value, class: cert.class, age: cert.age, courses: cert.courses } : null;
+}
+
+/**
  * Breeding care: paid for a registered mare with a paid stall, to the haras she is stabled in,
  * at that haras's fee. It holds until her next foal, which is then a registered horse from birth.
  * `season` is the season of her yard when it was paid: only a foal born after it is covered.
@@ -291,7 +330,7 @@ export function worldView(world, userId, { now, nameOf = () => null } = {}) {
     balance: balanceOf(world, userId),
     granted: Boolean(world.granted[userId]),
     faucet: FAUCET,
-    fees: { register: REGISTER_FEE, rent: RENT_BAND, care: CARE_BAND, stallDays: STALL_DAYS, split: SPLIT },
+    fees: { register: REGISTER_FEE, rent: RENT_BAND, care: CARE_BAND, cert: CERT_BAND, stallDays: STALL_DAYS, split: SPLIT },
     limits: { haras: MAX_HARAS_PER_ACCOUNT, registered: MAX_REGISTERED_PER_ACCOUNT },
     haras: world.haras.map((h) => {
       const taken = occupied(world, h.id, now);
@@ -303,6 +342,7 @@ export function worldView(world, userId, { now, nameOf = () => null } = {}) {
         free: Math.max(0, h.stalls - taken.length),
         rent: h.rent,
         care: careOf(h),
+        cert: certOf(h),
         price: h.owner ? null : h.price,
         house: h.tier === "house",
         owner: h.owner ? nameOf(h.owner) ?? "outro haras" : h.tier === "house" ? "a casa" : null,
@@ -311,7 +351,7 @@ export function worldView(world, userId, { now, nameOf = () => null } = {}) {
         tenants: h.owner === userId ? taken.map((s) => ({ horse: s.horseName, stable: nameOf(s.userId) ?? "—", until: s.until, own: s.userId === userId })) : undefined,
       };
     }),
-    registered: world.stalls.filter((s) => s.userId === userId).map((s) => ({ horseId: s.horseId, horse: s.horseName, harasId: s.harasId, haras: world.haras.find((h) => h.id === s.harasId)?.name ?? "—", until: s.until, active: s.until > now, atFoot: Boolean(s.atFoot), born: (world.registry ?? {})[s.horseId]?.how === "born", care: Boolean((world.care ?? {})[s.horseId]) })),
+    registered: world.stalls.filter((s) => s.userId === userId).map((s) => ({ horseId: s.horseId, horse: s.horseName, harasId: s.harasId, haras: world.haras.find((h) => h.id === s.harasId)?.name ?? "—", until: s.until, active: s.until > now, atFoot: Boolean(s.atFoot), born: (world.registry ?? {})[s.horseId]?.how === "born", care: Boolean((world.care ?? {})[s.horseId]), cert: certificateOf(world, s.horseId) })),
     // the viewer's own books in the token: what came in and went out, by kind
     books: Object.entries(mine).filter(([, v]) => v !== 0).map(([kind, amount]) => ({ kind, amount })),
     supply: supply(world),
