@@ -1,6 +1,6 @@
 # Release 0.67.0 — foundation for the token: a blind live race, and rooms that wait
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `dc7641b86cfeacef44013001f9aa5795be485784`. Pre-deploy backup `20261130T021729Z` (SHA256 `17aca065…f61e`, matched on the machine), restore tested: 22 accounts, 735 horses, 0 problems. One CI browser job failed on the old exhibition ride test (a first order refused while cooling, clicked once); the test now asks again, and CI was green on the next commit.
 
 First release of stage 1 of `docs/MONETIZATION-PLAN.md` (approved by the owner on 2026-11-29). Before anything with value can be won in a race, two things had to stop being true.
 
