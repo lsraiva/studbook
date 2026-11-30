@@ -1,6 +1,6 @@
 # Release 0.68.0 — the books: every movement written down, and the operator's metrics
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `c1549d1eea9522df45b4a4528a893fe00ed9c9aa`. Pre-deploy backup `20261130T030546Z` (SHA256 `a9fa9fb0…2e75`, matched on the machine), restore tested: 22 accounts, 735 horses, 0 problems. The old-against-new proof was repeated on that copy: same result in all 21 rooms, 84 books add up. First reading of `/api/metrics` in production: 22 accounts, 0 verified, 4 with a wallet, 21 human stables of which 8 cannot pay an entry fee; activity, retention and the currency ratio start from this release. Found while reading it: after a restart, the mint intents of accounts that already have a wallet come back as `unclaimed` instead of `pending` (old behaviour, not yet fixed).
 
 Second release of stage 1 of `docs/MONETIZATION-PLAN.md`. Before a currency can be worth anything, every movement of it has to be accounted for, and somebody has to be able to see whether it drains or floods.
 
