@@ -1,6 +1,6 @@
 # Release 0.72.0 — leasing a horse for the league
 
-State: **not deployed** (branch `feat/lease-20261130`).
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `d6fd3655df38e51c4f0c9cb3b2a6c48eeb45ad16`. Pre-deploy backup `20261130T183735Z` (SHA256 `3139f1d7…666e`, matched on the machine), restore tested: 24 accounts, 807 horses, 0 problems; the restored `world.json` loaded with the new rules and its audit passed. After the deploy the supply is as before it (20,000 minted, 1,367 burned, 12 horses registered, audit true); 150 $STUD held as entry fees went back to players, the restart having called off the meetings that were open, as designed. `/api/world/lease/*` asks for a sign-in. Not yet used by a person in production.
 
 Fourth release of stage 2 of `docs/MONETIZATION-PLAN.md`: the way into the league for a player with no registered horse, and a way for an owner to have more horses run than she has time to ride. Part of the world, so it exists only on a server started with `STUDBOOK_WORLD=test`, and it is played in the test token.
 
