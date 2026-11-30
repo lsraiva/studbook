@@ -180,12 +180,13 @@ test.describe('online', () => {
     await page.goto(`${base}/play`);
     const clock = page.locator('.countdown').first();
     await expect(clock).toBeVisible({ timeout: 20000 });
-    const first = await clock.getAttribute('data-closes');
-    const meeting = () => page.evaluate(() => window.__studbookRoomWatch && document.querySelector('.roomline')?.textContent);
+    // which meeting the room line names (a player seen for the first time may get a fresh clock
+    // for the same meeting, so the clock alone does not say the meeting was run)
+    const meeting = () => page.evaluate(() => Number((document.querySelector('.roomline')?.textContent ?? '').match(/reunião (\d+)/)?.[1] ?? 0));
+    await expect.poll(meeting, { timeout: 20000 }).toBeGreaterThan(0);
     const before = await meeting();
     // nothing is clicked: the clock runs out, the server settles the meeting, and the page shows the next one
-    await expect.poll(() => page.locator('.countdown').first().getAttribute('data-closes'), { timeout: 40000 }).not.toBe(first);
-    expect(await meeting()).not.toBe(before);
+    await expect.poll(meeting, { timeout: 45000 }).not.toBe(before);
     expect(errors).toEqual([]);
   });
 });

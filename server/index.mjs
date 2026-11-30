@@ -31,7 +31,7 @@ import { planRoomTransfer } from "./room-transfer.mjs";
 import { writeJsonDurable, roomSnapshots, commitRoomTransfer, recoverRoomTransfers } from "./transfer-store.mjs";
 import { createWindowLimiter, clientAddress, sameCode } from "./auth-guard.mjs";
 import { prepareExhibition, runExhibition, cleanRide } from "../assets/race/exhibition.js";
-import { prepareLive, runLive, livePace, cleanInputs } from "../assets/race/live.js";
+import { prepareLive, runLive, livePace, liveWindow, cleanInputs } from "../assets/race/live.js";
 import { lookGenesOf, packLook, lookCode, isLookGenes } from "../assets/phenotype.js";
 
 import {
@@ -463,6 +463,7 @@ function frame(room, userId) {
 const LIVE_COUNTDOWN_MS = Number(process.env.LIVE_COUNTDOWN_MS ?? 15_000); // from the post to the off
 const LIVE_SPEED = Number(process.env.LIVE_SPEED ?? 0); // tests only: play the race faster than a screen would
 const LIVE_WAIT_TTL_MS = 8_000;   // a waiting player asks again every second or two
+const LIVE_AHEAD_MS = Number(process.env.LIVE_AHEAD_MS ?? 3_000); // how far ahead of now a screen is told the race
 const LIVE_RESULT_MS = 120_000;   // how long the finished race stays available to those who rode it
 const LIVE_LIMIT = 300;           // requests per minute: a poll a second, and the orders
 const liveWaiting = new Map();    // user id -> last time they asked
@@ -510,16 +511,26 @@ function liveEnd(live) {
   }
   return live.cache.end;
 }
+/** Where the viewer's ridden runner finished with no rider at all: what the ride is measured against. */
+function autoPlaceOf(live, race) {
+  const key = race.ride?.key;
+  return key ? live.auto.find((p) => p.key === key)?.position ?? null : null;
+}
 function liveAnswer(room, userId, now) {
   const live = lives.get(room.id);
   if (live) {
     const clock = liveClock(live, now);
+    // The race is run whole on the server each time an order arrives, but a screen is told only
+    // a few seconds of it ahead of now: enough to play it smoothly, not enough to read the finish.
+    const until = Math.max(0, clock.elapsed) + (LIVE_AHEAD_MS / 1000) * live.speed;
+    const race = liveWindow(liveRaceFor(live, room.state, userId), until);
     return {
       phase: now < live.startsAt ? "countdown" : "running",
       startsIn: Math.max(0, live.startsAt - now),
       elapsed: Math.round(clock.elapsed * 1000) / 1000,
       speed: live.speed,
-      race: liveRaceFor(live, room.state, userId),
+      // which run of the race this is: it changes when any rider's order is taken
+      race: { ...race, rev: live.version, ...(race.complete ? { autoPlace: autoPlaceOf(live, race) } : {}) },
     };
   }
   const done = liveResults.get(room.id);
@@ -528,7 +539,8 @@ function liveAnswer(room, userId, now) {
     const rideKey = done.rides.get(userId)?.key ?? null;
     done.views ??= new Map();
     if (!done.views.has(userId)) done.views.set(userId, runLive(done.prep, { rides: ridesOf(done), viewer: stable?.id ?? null, rideKey }));
-    return { phase: "finished", race: done.views.get(userId), speed: done.speed, season: done.prep.season, meeting: done.prep.meeting };
+    const race = done.views.get(userId);
+    return { phase: "finished", race: { ...race, complete: true, rev: done.version, autoPlace: autoPlaceOf(done, race) }, speed: done.speed, season: done.prep.season, meeting: done.prep.meeting };
   }
   const stable = stableOf(room.state, userId);
   const draft = RACE_ENGINE && room.state.raceEngine !== RACE_ENGINE ? null : room.state;
@@ -765,12 +777,31 @@ const bearer = (req) => {
   return header.startsWith("Bearer ") ? header.slice(7) : null;
 };
 
+/**
+ * A room with one human does not run while that human is away. Its clock used to run on for as
+ * long as the machine was awake: horses aged, were retired and were sold to pay for a yard nobody
+ * was looking at (rooms were found past season 150, half of them with an empty bank). Now a solo
+ * room stops when its player has asked for nothing in ROOM_IDLE_MS, and starts a fresh meeting
+ * clock when they come back. Rooms with several humans keep their appointments.
+ */
+const ROOM_IDLE_MS = Number(process.env.ROOM_IDLE_MS ?? 15 * 60 * 1000);
+const lastSeen = new Map(); // user id -> the last time they asked for anything
+const soloIdle = (room, now) => humanSeats(room) === 1 && now - (lastSeen.get(room.state.players[0]) ?? 0) > ROOM_IDLE_MS;
+function touch(userId) {
+  const now = Date.now();
+  const room = roomOf(userId);
+  // coming back to a room that stopped: the meeting they find gets a whole clock, not an expired one
+  if (room && soloIdle(room, now) && room.closesAt < now && !lives.has(room.id) && !roomLocks.has(room.id)) rearm(room);
+  lastSeen.set(userId, now);
+}
+
 function requireUser(req) {
   const token = bearer(req);
   const session = token ? sessions.get(token) : null;
   if (!session || session.expiresAt < Date.now()) throw httpError(401, "sign in again", "auth");
   const user = users.get(session.userId);
   if (!user) throw httpError(401, "sign in again", "auth");
+  touch(user.id);
   return user;
 }
 
@@ -1110,7 +1141,7 @@ const server = createServer(async (req, res) => {
       const ride = held ?? { key: card.key, horseId: card.horseId, inputs: [] };
       const clock = liveClock(live, now);
       const last = ride.inputs.length ? ride.inputs[ride.inputs.length - 1].tick : -1;
-      const ahead = clock.tick + Math.ceil(3 * live.speed * live.tickHz); // nobody orders far into the future
+      const ahead = clock.tick + Math.ceil((LIVE_AHEAD_MS / 1000) * live.speed * live.tickHz); // nobody orders further ahead than a screen is shown
       // An order that arrives a moment late (the network, a busy phone) is given now, not lost:
       // it takes effect at the tick being run. It can never take effect earlier than that.
       const behind = clock.tick - Math.ceil(3 * live.speed * live.tickHz);
@@ -1222,7 +1253,7 @@ async function tick() {
       let over = true;
       try { over = liveClock(live, now).elapsed >= liveEnd(live) + 1.5; } catch (error) { console.error("live race failed for", room.id, error.message); }
       if (!over) continue;
-    } else if (room.closesAt > now || !humanSeats(room)) continue;
+    } else if (room.closesAt > now || !humanSeats(room) || soloIdle(room, now)) continue;
     roomLocks.add(room.id);
     let next;
     try {
@@ -1241,6 +1272,7 @@ async function tick() {
             startsAt: now + LIVE_COUNTDOWN_MS,
             speed: LIVE_SPEED > 0 ? LIVE_SPEED : pace.speed,
             tickHz: auto.tickHz,
+            auto: auto.placings, // the race with no rider, kept to say afterwards what a ride changed
             rides: new Map(),
             version: 0,
             cache: { version: 0, views: new Map(), end: pace.end },
@@ -1262,7 +1294,7 @@ async function tick() {
     }
     try {
       if (await commitTurn(room, next) && live) {
-        liveResults.set(room.id, { at: Date.now(), prep: live.prep, rides: live.rides, speed: live.speed });
+        liveResults.set(room.id, { at: Date.now(), prep: live.prep, rides: live.rides, speed: live.speed, auto: live.auto, version: live.version });
       }
     } finally {
       lives.delete(room.id);

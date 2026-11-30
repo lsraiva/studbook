@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setup, viewFor, applyAction, validateAction, setRaceEngine, runRound, openPost } from "../assets/engine.js";
-import { prepareLive, runLive, livePace } from "../assets/race/live.js";
+import { prepareLive, runLive, livePace, liveWindow } from "../assets/race/live.js";
 
 let bad = 0;
 const ok = (label, cond, extra = "") => {
@@ -57,6 +57,24 @@ const ok = (label, cond, extra = "") => {
   ok("the placings of the live race are the official order", JSON.stringify(rode.placings.map((p) => rode.runners.find((r) => r.key === p.key).horseId)) === JSON.stringify(settledRidden.lastRace.table.map((row) => row.horseId).slice(0, rode.placings.length)));
   ok("after the finish the post is gone and the next meeting is open", settledRidden.post === null && settledRidden.meeting === 2 && viewFor(settledRidden, "p").post === null);
 
+  // what a screen is told while the race is being run
+  {
+    const half = liveWindow(rode, 30);
+    const dt = rode.snapshotEvery / rode.tickHz;
+    ok("mid-race a screen gets only the frames up to now", half.complete === false && half.frames.length === Math.ceil(30 / dt) + 1 && half.frames.length < rode.frames.length, `${half.frames.length} of ${rode.frames.length}`);
+    ok("...no finish, no hash, no photo: nobody is home yet", half.placings.length === 0 && !("hash" in half) && !("deadHeat" in half));
+    ok("...and nothing in it tells how the race ends", !JSON.stringify(half).includes(rode.hash) && !JSON.stringify(half.frames).includes(JSON.stringify(rode.frames[rode.frames.length - 1])));
+    const due = rode.ride.receipts.filter((r) => r.tick <= 30 * rode.tickHz).length;
+    const early = liveWindow(rode, 1);
+    ok("...only the receipts of orders already due", half.ride.receipts.length === due && early.ride.receipts.length === 0 && rode.ride.receipts.length === 2, `${early.ride.receipts.length}, ${half.ride.receipts.length}, ${rode.ride.receipts.length}`);
+    const first = [...rode.placings].sort((a, b) => a.time - b.time)[0];
+    const justAfter = liveWindow(rode, first.time + 0.01);
+    ok("a runner that is home is told, the others are not", justAfter.placings.length >= 1 && justAfter.placings.every((p) => p.time <= first.time + 0.01) && justAfter.placings.length < rode.placings.length);
+    const whole = liveWindow(rode, livePace(rode).end);
+    ok("once the last runner is home the whole race is given", whole.complete === true && whole.hash === rode.hash && whole.frames.length === rode.frames.length && whole.placings.length === rode.placings.length);
+    ok("the window never changes the race itself", JSON.stringify(rode.frames.slice(0, half.frames.length)) === JSON.stringify(half.frames));
+  }
+
   // a rider cannot order somebody else's horse
   const other = auto.runners.find((r) => !r.mine);
   const cheat = applyAction(s, "p", { type: "advance", rides: { [other.horseId]: [{ tick: 10, order: "hold" }] } });
@@ -99,6 +117,8 @@ const child = spawn(process.execPath, [join(root, "server/index.mjs")], {
     SOLO_SECONDS: "3",
     LIVE_COUNTDOWN_MS: "1200",
     LIVE_SPEED: "30",
+    LIVE_AHEAD_MS: "400",
+    ROOM_IDLE_MS: "5000",
     STUDBOOK_RACE_ENGINE: "causal",
     DEV_MAIL: "1",
   },
@@ -142,31 +162,50 @@ try {
   const refused = await api("/api/action", { method: "POST", token, body: { action: { type: "enter", horseIds: [] } } });
   ok("server: at the post the field is closed", refused.status === 400 && /race is being run/.test(refused.json.error), refused.json.error);
   const early = (await api("/api/race/live/order", { method: "POST", token, body: { key: mineKey, inputs: [{ tick: 5, order: "push" }] } })).json;
-  ok("server: no order is taken before the off", early.phase === "countdown" && early.race.hash === answer.race.hash);
+  ok("server: no order is taken before the off", early.phase === "countdown" && early.race.rev === answer.race.rev && !early.race.ride?.receipts.length);
+  ok("server: before the off a screen has the gate and little else", answer.race.complete === false && answer.race.placings.length === 0 && !("hash" in answer.race) && answer.race.frames.length <= Math.ceil((0.4 * answer.speed) / (answer.race.snapshotEvery / answer.race.tickHz)) + 1, `${answer.race.frames.length} frames`);
 
   for (let i = 0; i < 40 && answer.phase !== "running"; i += 1) { await sleep(100); answer = (await api("/api/race/live", { token })).json; }
   ok("server: the race is off", answer.phase === "running" && answer.elapsed >= 0, `elapsed ${answer.elapsed}`);
-  const autoHash = answer.race.hash;
+  {
+    const dt = answer.race.snapshotEvery / answer.race.tickHz;
+    const cap = Math.ceil((answer.elapsed + 0.4 * answer.speed + 3) / dt) + 2; // the window, with room for the time the answer took
+    ok("server: mid-race the answer stops a moment ahead of now", answer.race.complete === false && answer.race.frames.length <= cap && !("hash" in answer.race) && !("autoPlace" in answer.race), `${answer.race.frames.length} frames, cap ${cap}, elapsed ${answer.elapsed}`);
+    ok("server: ...and names nobody home who is not", answer.race.placings.every((p) => p.time <= answer.elapsed + 0.4 * answer.speed + 3));
+  }
   const now = Math.floor(answer.elapsed * answer.race.tickHz);
   const late = (await api("/api/race/live/order", { method: "POST", token, body: { key: mineKey, inputs: [{ tick: 0, order: "hold" }] } })).json;
   ok("server: an order stamped in the past takes effect now, never back then", late.race.ride?.receipts.length === 1 && late.race.ride.receipts[0].tick > now, JSON.stringify(late.race.ride?.receipts));
-  const tick = Math.floor(late.elapsed * answer.race.tickHz) + 30 * answer.race.tickHz; // a second of real time ahead at this test's speed
+  const tick = Math.floor(late.elapsed * answer.race.tickHz) + 6 * answer.race.tickHz; // a fifth of a second of real time ahead at this test's speed
   const rode = (await api("/api/race/live/order", { method: "POST", token, body: { key: mineKey, inputs: [{ tick, order: "push" }] } })).json;
   ok("server: an order for now is taken, at the tick it asked for", rode.race.ride?.receipts.some((r) => r.tick === tick && r.order === "push" && r.ok), JSON.stringify(rode.race.ride?.receipts));
   const far = (await api("/api/race/live/order", { method: "POST", token, body: { key: mineKey, inputs: [{ tick: 15000, order: "kick" }] } })).json;
-  ok("server: an order far in the future is not taken", far.race.hash === rode.race.hash);
+  ok("server: an order far in the future is not taken", far.race.rev === rode.race.rev);
   const stranger = rode.race.runners.find((r) => !r.mine).key;
   const foreign = (await api("/api/race/live/order", { method: "POST", token, body: { key: stranger, inputs: [{ tick: tick + 60, order: "hold" }] } })).json;
   ok("server: a rider rides only their own runner", foreign.race.ride?.key === mineKey);
 
   let done = foreign;
   for (let i = 0; i < 80 && done.phase !== "finished"; i += 1) { await sleep(250); done = (await api("/api/race/live", { token })).json; }
-  ok("server: the race finishes and stays available to its rider", done.phase === "finished" && done.race.placings.length >= 2, done.phase);
+  ok("server: the race finishes and stays available to its rider", done.phase === "finished" && done.race.complete === true && done.race.placings.length >= 2 && Number.isInteger(done.race.autoPlace), done.phase);
   const disk = (await roomOnDisk()).state;
   ok("server: the saved result is the race that was ridden", disk.lastRace.official.hash === done.race.hash && Array.isArray(disk.lastRace.official.rides?.[horse.id]), `${disk.lastRace.official.hash} vs ${done.race.hash}`);
   const after = await view();
   ok("server: the room moves on to the next meeting, the post gone", after.room.meeting === 3 && after.view.post === null && after.room.live === null && disk.post === null);
   ok("server: the field opens again", (await api("/api/action", { method: "POST", token, body: { action: { type: "enter", horseIds: [horse.id] } } })).status === 200);
+
+  // a solo room does not run while its player is away. The race the player was waiting for is
+  // still run (they were there when it went to post); after that, nothing.
+  await sleep(16000); // nothing is asked meanwhile: the idle limit here is 5 s and a meeting is 3 s
+  const stopped = await roomOnDisk();
+  await sleep(8000); // two more meetings' worth of clock
+  const still = await roomOnDisk();
+  ok("server: with its player away, a solo room stops", still.version === stopped.version && still.state.meeting === stopped.state.meeting && still.state.season === stopped.state.season, `version ${stopped.version} -> ${still.version}`);
+  const back = await view();
+  ok("server: coming back, the player finds a whole meeting clock", back.room.closesAt - Date.now() > 2000 && back.version === still.version, `${back.room.closesAt - Date.now()} ms`);
+  let resumed = back;
+  for (let i = 0; i < 40 && resumed.version === back.version; i += 1) { await sleep(250); resumed = await view(); }
+  ok("server: ...and the room runs again", resumed.version > back.version);
 } catch (error) {
   ok("server: the live flow ran without an exception", false, error.stack ?? String(error));
 } finally {

@@ -88,6 +88,34 @@ export function runLive(prep, { rides = {}, viewer = null, rideKey = null } = {}
   return out;
 }
 
+/**
+ * What a screen may know of a race that is still being run: the frames up to `until` (the race's
+ * own seconds), the runners that are already home, and the receipts of orders up to then. Not the
+ * finish, not the hash, not how it would end. A rider decides with what is on the course, as on a
+ * real one; nobody can read the result out of the answer.
+ *
+ * Once the last runner is home (`until` at or past the end) the whole race is given.
+ */
+export function liveWindow(race, until) {
+  const end = Math.max(0, ...race.placings.map((p) => p.time), (race.frames.length * race.snapshotEvery) / race.tickHz);
+  if (until >= end) return { ...race, complete: true };
+  const dt = race.snapshotEvery / race.tickHz;
+  const count = Math.max(1, Math.min(race.frames.length, Math.ceil(Math.max(0, until) / dt) + 1));
+  const { hash, deadHeat, ...open } = race;
+  const out = {
+    ...open,
+    complete: false,
+    frames: race.frames.slice(0, count),
+    // a runner that is home is home; its place among those home is known, the rest is not
+    placings: race.placings.filter((p) => p.time <= until),
+  };
+  if (race.ride) {
+    const tick = Math.floor(until * race.tickHz);
+    out.ride = { ...race.ride, receipts: race.ride.receipts.filter((row) => row.tick <= tick) };
+  }
+  return out;
+}
+
 /** How long the race lasts in its own seconds, and how fast a live screen plays it. */
 export function livePace(race) {
   // a race where somebody did not finish runs until its last frame
