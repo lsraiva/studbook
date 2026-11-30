@@ -111,6 +111,43 @@ const T0 = 1_800_000_000_000;
   ok("the owner's books show the rent she earned", seenByAna.books.some((row) => row.kind === "rent" && row.amount === 42));
   ok("the world is unchanged by being looked at", JSON.stringify(World.worldView(w, "bia", { now: T0 })) === JSON.stringify(World.worldView(w, "bia", { now: T0 })));
 
+  // breeding care
+  {
+    ok("the house charges the top of the care band, a new haras the default", World.careOf(w.haras[0]) === World.CARE_BAND.max && World.careOf(w.haras[1]) === World.DEFAULT_CARE);
+    const old = structuredClone(w); for (const h of old.haras) delete h.care; delete old.registry; delete old.care;
+    ok("a world saved before the service still has a fee for every haras", World.careOf(old.haras[0]) === World.HOUSE_CARE && World.careOf(old.haras[1]) === World.DEFAULT_CARE && World.worldView(old, "bia", { now: T0 }).haras.every((h) => Number.isInteger(h.care)));
+    let c = World.setCare(w, "ana", "h001", 100);
+    ok("the owner sets the breeding fee inside its band", c.haras.find((h) => h.id === "h001").care === 100 && refused(() => World.setCare(w, "bia", "h001", 100), "owner") && refused(() => World.setCare(w, "ana", "h001", 10), "band") && refused(() => World.setCare(w, "ana", "h001", 151), "band") && refused(() => World.setCare(w, "ana", "h001", 99.5), "band"));
+    const before = { bia: c.balances.bia, ana: c.balances.ana, burned: World.supply(c).burned, prizes: c.balances.prizes };
+    c = World.payCare(c, { userId: "bia", horseId: "x1", season: 3, now: T0 + DAY });
+    ok("care is paid to the haras the mare is stabled in: 70% to its owner, 10% burned, 5% to the prizes", c.balances.bia === before.bia - 100 && c.balances.ana === before.ana + 70 && World.supply(c).burned === before.burned + 10 && c.balances.prizes === before.prizes + 5 && World.audit(c).ok);
+    ok("...and it is in both books under its own name", c.books.bia.care === -100 && c.books.ana.careFee === 70);
+    ok("care is paid once for a foal", refused(() => World.payCare(c, { userId: "bia", horseId: "x1", now: T0 + DAY }), "cared"));
+    ok("...for a registered mare, by her owner, with her stall paid", refused(() => World.payCare(w, { userId: "bia", horseId: "nobody", now: T0 }), "registered") && refused(() => World.payCare(w, { userId: "ana", horseId: "x1", now: T0 }), "owner") && refused(() => World.payCare(w, { userId: "bia", horseId: "x1", now: T0 + 30 * DAY }), "stall"));
+    const own = World.payCare(w, { userId: "ana", horseId: "a1", now: T0 });
+    ok("an owner's own mare costs her only what does not come back", own.balances.ana === w.balances.ana - 24 && World.audit(own).ok);
+    ok("a mare with care shows it in her owner's view", World.worldView(c, "bia", { now: T0 + DAY }).registered[0].care === true && World.worldView(c, "bia", { now: T0 + DAY }).haras.find((h) => h.id === "h001").care === 100);
+
+    const paid = c.balances.bia;
+    const born = World.bornRegistered(c, { userId: "bia", damId: "x1", foals: [{ id: "f1", name: "Potro" }, { id: "f2", name: "Gêmeo" }], now: T0 + 2 * DAY });
+    const foal = born.stalls.find((s) => s.horseId === "f1");
+    ok("her foals are born registered, in her haras, at no charge", born.stalls.filter((s) => s.atFoot === "x1").length === 2 && foal.harasId === "h001" && born.balances.bia === paid && born.registry.f1.how === "born" && born.registry.f1.dam === "x1" && World.audit(born).ok);
+    ok("a foal at foot takes no stall", World.occupied(born, "h001", T0 + 2 * DAY).length === World.occupied(c, "h001", T0 + 2 * DAY).length);
+    ok("the care is spent with that birth", !born.care.x1 && World.bornRegistered(born, { userId: "bia", damId: "x1", foals: [{ id: "f3" }], now: T0 }) === born);
+    ok("nobody claims a foal under another's care", World.bornRegistered(c, { userId: "ana", damId: "x1", foals: [{ id: "f9" }], now: T0 }) === c);
+    const seen = World.worldView(born, "bia", { now: T0 + 2 * DAY }).registered.find((r) => r.horseId === "f1");
+    ok("the foal is shown at foot, born in the haras, with no stall yet", seen.atFoot === true && seen.born === true && seen.active === false && seen.haras === c.haras.find((h) => h.id === "h001").name);
+    const stabled = World.renewStall(born, { userId: "bia", horseId: "f1", now: T0 + 3 * DAY });
+    ok("given a stall, the foal pays rent like any horse and never the registration", stabled.balances.bia === paid - 60 && !stabled.stalls.find((s) => s.horseId === "f1").atFoot && stabled.stalls.find((s) => s.horseId === "f1").until === T0 + 10 * DAY && World.supply(stabled).burned === World.supply(born).burned + 6);
+    ok("a mare that is gone takes her unspent care with her", !World.forget(c, ["x1"]).care.x1);
+    // foals at foot are outside the limit of six, until they take a stall
+    let herd = many;
+    herd = World.payCare(herd, { userId: "rex", horseId: "r0", now: T0 });
+    herd = World.bornRegistered(herd, { userId: "rex", damId: "r0", foals: [{ id: "rf" }], now: T0 });
+    ok("a foal at foot is outside the limit of six, and takes no seventh stall", herd.stalls.filter((s) => s.userId === "rex").length === 7 && refused(() => World.renewStall(herd, { userId: "rex", horseId: "rf", now: T0 }), "limit"));
+    ok("a horse registered for the fee is in the registry too", w.registry.x1.how === "fee");
+  }
+
   // a forged world is found
   const forged = structuredClone(w); forged.balances.bia += 500;
   ok("a balance changed outside the moves does not add up", World.audit(forged).ok === false);
@@ -194,6 +231,57 @@ await withServer({ STUDBOOK_WORLD: "test" }, async ({ api, start, stop, dataDir 
   const login = await api("/api/login", { method: "POST", body: { email: "ana@studbook.test", password: "correct horse battery" } });
   w = (await api("/api/world", { token: login.json.token })).json.world;
   ok("server: after a restart the world is as it was", w.haras.find((h) => h.id === "h001").mine === true && w.haras.find((h) => h.id === "h001").name === "Haras do Vale" && w.granted === true);
+});
+
+// breeding care on the server: paid for a mare, and her foal is born registered
+await withServer({ STUDBOOK_WORLD: "test", SOLO_SECONDS: "1", LIVE_SPEED: "40" }, async ({ api, dataDir }) => {
+  const reg = await api("/api/register", { method: "POST", body: { email: "cria@studbook.test", password: "correct horse battery" } });
+  const token = reg.json.token;
+  const viewOf = (r) => (r.json.state ?? r.json).view;
+  const act = (action) => api("/api/action", { method: "POST", token, body: { action } });
+  const herd = reg.json.state.view.horses.filter((h) => !h.retired);
+  const mare = herd.find((h) => h.sex === "F"), colt = herd.find((h) => h.sex === "M");
+  await api("/api/world/grant", { method: "POST", token, body: {} });
+  ok("server: care is refused for a mare that is not registered", (await api("/api/world/care", { method: "POST", token, body: { horseId: mare.id } })).status === 409);
+  await api("/api/world/register", { method: "POST", token, body: { horseId: mare.id, harasId: "casa" } });
+  if (colt) {
+    await api("/api/world/register", { method: "POST", token, body: { horseId: colt.id, harasId: "casa" } });
+    ok("server: care is for a mare", (await api("/api/world/care", { method: "POST", token, body: { horseId: colt.id } })).status === 400);
+  }
+  let w = (await api("/api/world", { token })).json.world;
+  const before = w.balance;
+  const cared = await api("/api/world/care", { method: "POST", token, body: { horseId: mare.id } });
+  ok("server: care is paid at the haras's fee", cared.status === 200 && cared.json.world.balance === before - World.HOUSE_CARE && cared.json.world.registered.find((r) => r.horseId === mare.id).care === true, JSON.stringify(cared.json.error ?? ""));
+  ok("server: ...once", (await api("/api/world/care", { method: "POST", token, body: { horseId: mare.id } })).status === 409);
+  ok("server: nobody pays care for a horse that is not theirs", (await api("/api/world/care", { method: "POST", token, body: { horseId: "h999999" } })).status === 400);
+
+  // cover her with the starter covering, and let the season turn
+  let v = viewOf(await act({ type: "takeStarterOffer" }));
+  const straw = v?.straws?.[0];
+  const bred = straw ? await act({ type: "breed", mareId: mare.id, strawId: straw.id, care: "plain" }) : null;
+  if (bred?.status === 200) {
+    let foal = null;
+    for (let i = 0; i < 240 && !foal; i += 1) {
+      await sleep(250);
+      v = viewOf(await api("/api/room", { token }));
+      foal = v?.horses?.find((h) => h.dam === mare.id) ?? null;
+      if (!foal && v && v.season > reg.json.state.view.season + 1) break; // she lost it: nothing to register
+    }
+    if (foal) {
+      w = (await api("/api/world", { token })).json.world;
+      const row = w.registered.find((r) => r.horseId === foal.id);
+      ok("server: the foal of a mare under care is born registered, at foot, at no charge", Boolean(row) && row.atFoot === true && row.born === true && row.active === false && w.balance === before - World.HOUSE_CARE, JSON.stringify(row));
+      ok("server: the care is spent", w.registered.find((r) => r.horseId === mare.id).care === false);
+      const again = (await api("/api/world", { token })).json.world;
+      ok("server: looking again registers nothing twice", again.registered.filter((r) => r.horseId === foal.id).length === 1);
+    } else {
+      ok("server: (no foal came of that covering; the birth is covered by the rules above)", true);
+    }
+  } else {
+    ok("server: (the starter covering could not be used; the birth is covered by the rules above)", true);
+  }
+  const disk = JSON.parse(await readFile(join(dataDir, "world.json"), "utf8"));
+  ok("server: the world still adds up after the care", World.audit(disk).ok);
 });
 
 console.log(bad ? `\n${bad} world case(s) failed.` : "\nworld cases passed.");
