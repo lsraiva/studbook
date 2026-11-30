@@ -13,6 +13,9 @@
  * a house horse wins goes back to the prize pool. Placings also score points for the month's
  * league table.
  *
+ * A horse on lease (server/lease.mjs) is entered and ridden by its rider; its prize is split
+ * between rider and owner at the share fixed at the entry, and the points are the rider's.
+ *
  * So what a player wins in a meeting was paid in by players (their fees, their rents, their
  * haras), not printed. That is the whole design.
  *
@@ -75,7 +78,12 @@ export function enter(world, { userId, horseId, value, meetingId, now }) {
   const meeting = meetingOfId(world, meetingId);
   if (meeting.state !== "open" || now >= meeting.closesAt) refuse("entries for that meeting are closed", "closed");
   const stall = world.stalls.find((s) => s.horseId === horseId);
-  if (!stall || stall.userId !== userId) refuse("that horse is not registered", "registered");
+  if (!stall) refuse("that horse is not registered", "registered");
+  // a horse on lease is entered by its rider, not by its owner (server/lease.mjs)
+  const lease = (world.leases ?? {})[horseId];
+  const leased = lease && lease.state === "taken" && lease.until > now ? lease : null;
+  if (leased && stall.userId === userId) refuse("that horse is leased out: its rider enters it", "leased");
+  if (leased ? leased.rider !== userId : stall.userId !== userId) refuse("that horse is not registered", "registered");
   if (stall.until <= meeting.startsAt) refuse("the horse's stall is not paid up to the day of the race", "stall");
   if (classOf(value) !== meeting.class) refuse(`that meeting is for class ${meeting.class} horses`, "class");
   if (meeting.entries.some((e) => e.userId === userId)) refuse("one horse per stable in a meeting", "one");
@@ -83,7 +91,7 @@ export function enter(world, { userId, horseId, value, meetingId, now }) {
   if (league(world).meetings.some((m) => (m.state === "open" || m.state === "posted") && m.entries.some((e) => e.horseId === horseId))) refuse("that horse is already entered in a meeting", "entered");
   const next = structuredClone(world);
   move(next, userId, "stakes", ENTRY_FEE, "entry");
-  meetingOfId(next, meetingId).entries.push({ userId, horseId, horseName: stall.horseName, harasId: stall.harasId, paid: ENTRY_FEE });
+  meetingOfId(next, meetingId).entries.push({ userId, horseId, horseName: stall.horseName, harasId: stall.harasId, paid: ENTRY_FEE, ...(leased ? { ownerId: stall.userId, share: leased.share } : {}) });
   return next;
 }
 
@@ -170,7 +178,13 @@ export function settle(world, meetingId, { order, hash = null, now }) {
   if (prizes.length) prizes[0].amount = purse - paid;
   for (const prize of prizes) {
     // a house horse's prize never leaves the pool
-    if (prize.userId) move(next, "prizes", prize.userId, prize.amount, "purse", "prize");
+    const entry = mine.entries.find((e) => e.horseId === prize.horseId);
+    if (prize.userId && entry?.ownerId && entry.ownerId !== prize.userId) {
+      // a leased horse: the rider's share as it was agreed at the entry, the rest to its owner
+      prize.rider = Math.floor((prize.amount * entry.share) / 100);
+      move(next, "prizes", prize.userId, prize.rider, "purse", "prize");
+      move(next, "prizes", entry.ownerId, prize.amount - prize.rider, "purse", "leasePrize");
+    } else if (prize.userId) move(next, "prizes", prize.userId, prize.amount, "purse", "prize");
     if (prize.userId) {
       const table = (next.league.points[month] ??= {});
       table[prize.userId] = (table[prize.userId] ?? 0) + POINTS[prize.place - 1];
@@ -184,7 +198,7 @@ export function settle(world, meetingId, { order, hash = null, now }) {
     if (index < PURSE_SPLIT.length) { row.places += 1; row.earned += prizes[index]?.amount ?? 0; }
   });
   mine.state = "run";
-  mine.result = { at: now, hash, fees, purse, subsidy, burned, order: order.map((runner, index) => ({ place: index + 1, horseId: runner.horseId, name: runner.name, house: !runner.userId, userId: runner.userId ?? null, prize: prizes[index]?.amount ?? 0 })) };
+  mine.result = { at: now, hash, fees, purse, subsidy, burned, order: order.map((runner, index) => ({ place: index + 1, horseId: runner.horseId, name: runner.name, house: !runner.userId, userId: runner.userId ?? null, prize: prizes[index]?.amount ?? 0, ...(prizes[index]?.rider !== undefined ? { rider: prizes[index].rider } : {}) })) };
   return next;
 }
 

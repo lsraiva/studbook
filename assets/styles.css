@@ -2120,6 +2120,15 @@
       .world-tag.care { color: var(--brass); border-color: var(--brass); }
       #world tr.at-foot td { color: var(--muted); }
       #world td .tiny + .tiny { margin-left: var(--space-2); }
+      .lease-list { list-style: none; margin: var(--space-2) 0; padding: 0; display: grid; gap: var(--space-2); }
+      .lease-row { display: flex; gap: var(--space-3); justify-content: space-between; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); }
+      .lease-row.riding { border-color: var(--brass); }
+      .lease-row > div { min-width: 0; flex: 1 1 14rem; }
+      .lease-row .world-meta { margin-top: var(--space-1); }
+      .lease-row button { min-height: 44px; }
+      .world-form .lease-share { flex: 0 1 11rem; }
+      .world-form .lease-share input { min-height: 44px; width: 100%; }
+      .world-form.lease-offer > button { flex: 0 1 auto; }
       .world-form button, .world-owner button, .world-haras button, #world-grant { min-height: 44px; }
       .world-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
       .world-haras { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); display: grid; gap: var(--space-2); align-content: start; }

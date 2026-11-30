@@ -35,6 +35,7 @@ import { prepareLive, prepareField, runLive, livePace, liveWindow, cleanInputs }
 import { lookGenesOf, packLook, lookCode, isLookGenes } from "../assets/phenotype.js";
 import * as World from "./world.mjs";
 import * as League from "./league.mjs";
+import * as Lease from "./lease.mjs";
 
 import {
   LOCI as LOCUS_ORDER,
@@ -248,12 +249,14 @@ function leagueField(meeting) {
   const scratched = [];
   const seen = new Set();
   for (const entry of meeting.entries) {
-    const room = roomOf(entry.userId);
-    const stable = room ? stableOf(room.state, entry.userId) : null;
+    // a leased horse lives in its owner's yard and runs under its rider's name
+    const keeper = entry.ownerId ?? entry.userId;
+    const room = roomOf(keeper);
+    const stable = room ? stableOf(room.state, keeper) : null;
     const horse = stable?.horses.includes(entry.horseId) ? horseById(room.state, entry.horseId) : null;
     const stall = world.stalls.find((s) => s.horseId === entry.horseId);
     if (!horse || horse.retired || !stall || stall.until <= meeting.startsAt) { scratched.push(entry.userId); continue; }
-    field.push({ horse, stableId: entry.userId, stableName: stable.name, tactic: (stable.tactics && stable.tactics[horse.id]) || "steady" });
+    field.push({ horse, stableId: entry.userId, stableName: stableNameOf(entry.userId) ?? stable.name, tactic: (stable.tactics && stable.tactics[horse.id]) || "steady" });
     seen.add(horse.id);
   }
   // the house fills the field from the rivals of the entrants' own rooms, nearest the class first
@@ -262,6 +265,7 @@ function leagueField(meeting) {
   const pool = [];
   for (const userId of new Set(field.map((entry) => entry.stableId))) {
     const room = roomOf(userId);
+    if (!room) continue;
     for (const stable of room.state.stables) {
       if (stable.player) continue;
       for (const id of stable.horses) {
@@ -282,6 +286,7 @@ async function leagueTick(now) {
   leagueBusy = true;
   try {
     await worldChange((w) => League.ensureMeetings(w, now, leagueOpts));
+    await worldChange((w) => Lease.sweep(w, now));
     for (const meeting of world.league.meetings) {
       // a meeting at the post that nobody is running: the server restarted, or the race failed
       if (meeting.state === "posted" && !leagueLives.has(meeting.id)) { await worldChange((w) => League.callOff(w, meeting.id)); continue; }
@@ -361,15 +366,29 @@ function leagueAnswer(meetingId, userId, now) {
   return { phase: "waiting", closesIn: Math.max(0, meeting.startsAt - now), countdown: 0, possible: meeting.state === "open", mine: meeting.entries.some((e) => e.userId === userId), state: meeting.state };
 }
 
+/** A horse in the yard of the account that keeps it, or null. */
+function keptHorse(userId, horseId) {
+  const room = roomOf(userId);
+  const stable = room ? stableOf(room.state, userId) : null;
+  return stable?.horses.includes(horseId) ? horseById(room.state, horseId) : null;
+}
 /** What a player is sent of the world: the token and the haras, the league, and the class of each of her horses. */
 function worldPayload(userId) {
   const now = Date.now();
   const room = roomOf(userId);
   const stable = room ? stableOf(room.state, userId) : null;
   const classes = Object.fromEntries((stable?.horses ?? []).map((id) => horseById(room.state, id)).filter((horse) => horse && !horse.retired && horse.age >= 2).map((horse) => [horse.id, League.classOf(horse.value)]));
+  // a horse on offer or on lease is told by its class, age and sex: enough to choose, and no more
+  const infoOf = (horseId, ownerId) => {
+    const horse = keptHorse(ownerId, horseId);
+    return horse && !horse.retired && horse.age >= 2 ? { class: League.classOf(horse.value), age: horse.age, sex: horse.sex } : null;
+  };
+  const leases = Lease.leaseView(world, userId, { now, nameOf: stableNameOf, infoOf });
+  leases.market = leases.market.filter((row) => row.class);
+  for (const row of leases.riding) if (row.class) classes[row.horseId] = row.class;
   // the card as it will be at the next tick, so a first look already shows the coming meetings
   const carded = League.ensureMeetings(world, now, leagueOpts);
-  return { ...World.worldView(world, userId, { now, nameOf: stableNameOf }), league: { ...League.leagueView(carded, userId, { now, nameOf: stableNameOf }), every: LEAGUE_EVERY_MS, classes } };
+  return { ...World.worldView(world, userId, { now, nameOf: stableNameOf }), leases, league: { ...League.leagueView(carded, userId, { now, nameOf: stableNameOf }), every: LEAGUE_EVERY_MS, classes } };
 }
 function requireWorld() {
   if (!WORLD_ON || !world) throw httpError(404, "no such endpoint", "noworld");
@@ -1527,15 +1546,22 @@ const server = createServer(async (req, res) => {
       } else if (what === "renew") await worldChange((w) => World.renewStall(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
       else if (what === "move") await worldChange((w) => World.moveStall(w, { userId: user.id, horseId: String(body.horseId ?? ""), harasId: String(body.harasId ?? ""), now }));
       else if (what === "league/enter") {
-        const room = roomOf(user.id);
-        const stable = room ? stableOf(room.state, user.id) : null;
-        const horse = stable?.horses.includes(String(body.horseId)) ? horseById(room.state, String(body.horseId)) : null;
+        const id = String(body.horseId ?? "");
+        const lease = Lease.activeLease(world, id, now);
+        const horse = keptHorse(user.id, id) ?? (lease?.rider === user.id ? keptHorse(lease.owner, id) : null);
         if (!horse) throw httpError(400, "that is not your horse", "owner");
         if (horse.retired || horse.age < 2) throw httpError(400, "that horse is not of an age to race", "age");
         // the card a player was shown may be a tick ahead of the one on disk: put it there first
         await worldChange((w) => League.ensureMeetings(w, now, leagueOpts));
         await worldChange((w) => League.enter(w, { userId: user.id, horseId: horse.id, value: horse.value, meetingId: String(body.meetingId ?? ""), now }));
-      } else if (what === "league/withdraw") await worldChange((w) => League.withdraw(w, { userId: user.id, meetingId: String(body.meetingId ?? ""), now }));
+      } else if (what === "lease/offer") {
+        const horse = keptHorse(user.id, String(body.horseId ?? ""));
+        if (!horse) throw httpError(400, "that is not your horse", "owner");
+        if (horse.retired || horse.age < 2) throw httpError(400, "that horse is not of an age to race", "age");
+        await worldChange((w) => Lease.offer(w, { userId: user.id, horseId: horse.id, share: Number(body.share), now }));
+      } else if (what === "lease/take") await worldChange((w) => Lease.take(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
+      else if (what === "lease/end") await worldChange((w) => Lease.end(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
+      else if (what === "league/withdraw") await worldChange((w) => League.withdraw(w, { userId: user.id, meetingId: String(body.meetingId ?? ""), now }));
       else throw httpError(404, "no such endpoint", "noworld");
       return send(res, 200, { world: worldPayload(user.id) });
     }

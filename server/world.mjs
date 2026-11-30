@@ -60,7 +60,7 @@ export function freshWorld({ lot = 12 } = {}) {
   for (let i = 1; i <= lot; i += 1) {
     haras.push({ id: `h${String(i).padStart(3, "0")}`, tier: "small", name: `Haras Nº ${i}`, stalls: TIERS.small.stalls, owner: null, rent: Math.round((RENT_BAND.min + RENT_BAND.max) / 2), care: DEFAULT_CARE, price: TIERS.small.price });
   }
-  return { version: WORLD_VERSION, balances: {}, books: {}, granted: {}, haras, stalls: [], registry: {}, care: {} };
+  return { version: WORLD_VERSION, balances: {}, books: {}, granted: {}, haras, stalls: [], registry: {}, care: {}, leases: {} };
 }
 
 const copy = (world) => structuredClone(world);
@@ -252,10 +252,11 @@ export function bornRegistered(world, { userId, damId, foals, now }) {
 /** A horse that no longer exists (sold to the house, dead) leaves its stall. */
 export function forget(world, horseIds) {
   const gone = new Set(horseIds);
-  if (!world.stalls.some((s) => gone.has(s.horseId)) && !horseIds.some((id) => (world.care ?? {})[id])) return world;
+  if (!world.stalls.some((s) => gone.has(s.horseId)) && !horseIds.some((id) => (world.care ?? {})[id] || (world.leases ?? {})[id])) return world;
   const next = copy(world);
   next.stalls = next.stalls.filter((s) => !gone.has(s.horseId));
   for (const id of gone) if (next.care) delete next.care[id]; // care paid for a mare that is gone is lost with her
+  for (const id of gone) if (next.leases) delete next.leases[id]; // and nobody rides a horse that is gone
   return next;
 }
 
