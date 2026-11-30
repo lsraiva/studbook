@@ -43,7 +43,9 @@ export const TIERS = Object.freeze({
   house: { stalls: 12, price: null },
   small: { stalls: 6, price: 3_000 },
 });
-export const SYSTEM_ACCOUNTS = Object.freeze(["faucet", "burned", "treasury", "prizes", "company", "stakes"]);
+export const SYSTEM_ACCOUNTS = Object.freeze(["faucet", "rewards", "burned", "treasury", "prizes", "company", "stakes"]);
+/** The two accounts tokens come out of: the test faucet, and the league's monthly emission (server/league.mjs). */
+export const MINT_ACCOUNTS = Object.freeze(["faucet", "rewards"]);
 const DAY_MS = 86_400_000;
 
 export class WorldError extends Error {
@@ -70,7 +72,7 @@ const balanceOf = (world, account) => world.balances[account] ?? 0;
 export function move(world, from, to, amount, kind, kindTo = kind) {
   if (!Number.isInteger(amount) || amount < 0) refuse("an amount is a whole number of tokens", "amount");
   if (amount === 0) return;
-  if (from !== "faucet" && balanceOf(world, from) < amount) refuse("not enough $STUD", "money");
+  if (!MINT_ACCOUNTS.includes(from) && balanceOf(world, from) < amount) refuse("not enough $STUD", "money");
   world.balances[from] = balanceOf(world, from) - amount;
   world.balances[to] = balanceOf(world, to) + amount;
   for (const [account, signed, what] of [[from, -amount, kind], [to, amount, kindTo]]) {
@@ -263,17 +265,18 @@ export function forget(world, horseIds) {
 /** Do the accounts add up? Tokens are only moved, so every balance together is zero. */
 export function audit(world) {
   const sum = Object.values(world.balances).reduce((n, v) => n + v, 0);
-  const negative = Object.entries(world.balances).filter(([account, value]) => value < 0 && account !== "faucet").map(([account]) => account);
+  const negative = Object.entries(world.balances).filter(([account, value]) => value < 0 && !MINT_ACCOUNTS.includes(account)).map(([account]) => account);
   const booksOk = Object.entries(world.balances).every(([account, value]) => Object.values(world.books[account] ?? {}).reduce((n, v) => n + v, 0) === value);
   return { ok: sum === 0 && negative.length === 0 && booksOk, sum, negative, booksOk };
 }
 
 /** The supply: what the faucet gave, what was burned, and where the rest is. */
 export function supply(world) {
-  const minted = -balanceOf(world, "faucet");
+  const emitted = -balanceOf(world, "rewards");
+  const minted = -balanceOf(world, "faucet") + emitted;
   const burned = balanceOf(world, "burned");
   const held = Object.entries(world.balances).filter(([account]) => !SYSTEM_ACCOUNTS.includes(account)).reduce((n, [, v]) => n + v, 0);
-  return { minted, burned, circulating: minted - burned, players: held, treasury: balanceOf(world, "treasury"), prizes: balanceOf(world, "prizes"), company: balanceOf(world, "company") };
+  return { minted, emitted, burned, circulating: minted - burned, players: held, treasury: balanceOf(world, "treasury"), prizes: balanceOf(world, "prizes"), company: balanceOf(world, "company") };
 }
 
 /**

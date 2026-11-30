@@ -13,6 +13,8 @@
  * a house horse wins goes back to the prize pool. Placings also score points for the month's
  * league table.
  *
+ * When a month ends, the top of its table shares the month's prize: see MONTH_CAP below.
+ *
  * A horse on lease (server/lease.mjs) is entered and ridden by its rider; its prize is split
  * between rider and owner at the share fixed at the entry, and the points are the rider's.
  *
@@ -35,6 +37,16 @@ export const MAX_HUMANS = 8;
 export const CLASSES = Object.freeze(["C", "B", "A"]);
 export const GOINGS = Object.freeze(["sprint", "mile", "classic", "flying", "yielding", "staying", "heavy"]);
 export const KEEP_RUN = 24;         // settled meetings kept for the record
+/**
+ * The month's prize: the one place tokens are emitted for play. When a month ends, the stables
+ * at the top of its table share a pool that is the SMALLER of a fixed cap and 1.5 times what was
+ * burned in that month. So the emission follows the use of the game: a quiet month emits little,
+ * no month emits more than the cap, and a month in which nothing was burned emits nothing.
+ */
+export const MONTH_CAP = 10_000;    // test scale; the real schedule is in docs/MONETIZACAO-PROJETO.md
+export const MONTH_BURN_RATIO = 1.5;
+export const MONTH_PLACES = 10;     // stables that share the pool, in proportion to their points
+export const KEEP_MONTHS = 12;
 const HOUR = 3_600_000;
 
 /** A horse's class, from the value the game already gives it: C below 5, B up to 6.5, A above. */
@@ -202,11 +214,65 @@ export function settle(world, meetingId, { order, hash = null, now }) {
   return next;
 }
 
+/** The pool a month would pay if it ended with this much burned in it. */
+export const monthPool = (burned) => Math.max(0, Math.min(MONTH_CAP, Math.floor(burned * MONTH_BURN_RATIO)));
+/** How a pool is shared: the first MONTH_PLACES of the table, in proportion to points; rounding goes to the leader. */
+export function monthShares(table, pool) {
+  const top = Object.entries(table ?? {}).filter(([, points]) => points > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MONTH_PLACES);
+  const total = top.reduce((n, [, points]) => n + points, 0);
+  if (!total || pool <= 0) return top.map(([userId, points]) => ({ userId, points, amount: 0 }));
+  const rows = top.map(([userId, points]) => ({ userId, points, amount: Math.floor((pool * points) / total) }));
+  rows[0].amount += pool - rows.reduce((n, row) => n + row.amount, 0);
+  return rows;
+}
+/** What was burned since the month being played began. */
+export const burnedThisMonth = (world) => Math.max(0, (world.balances.burned ?? 0) - (league(world).season?.burnedAtStart ?? 0));
+
+/**
+ * Keep the league's calendar: note the month being played and, when the clock has moved into a
+ * new one, close the old month and pay its prize. Returns the same world if there is nothing to do.
+ * The first month ever noted counts everything burned so far (the world began inside it).
+ */
+export function closeMonth(world, now) {
+  const month = monthOf(now);
+  const season = league(world).season;
+  if (season?.month === month) return world;
+  const next = structuredClone(world);
+  next.league = league(next);
+  if (!season) {
+    // first note: if points were already scored in an earlier month, that month is the one being
+    // played, so that the next look closes it and pays it rather than forgetting it
+    const earlier = Object.keys(next.league.points).filter((m) => m < month).sort()[0];
+    next.league.season = { month: earlier ?? month, burnedAtStart: 0 };
+    return next;
+  }
+  const burnedNow = next.balances.burned ?? 0;
+  if (season && season.month < month) {
+    const burned = Math.max(0, burnedNow - season.burnedAtStart);
+    const pool = monthPool(burned);
+    const paid = monthShares(next.league.points[season.month], pool);
+    for (const row of paid) move(next, "rewards", row.userId, row.amount, "emission", "monthPrize");
+    const emitted = paid.reduce((n, row) => n + row.amount, 0);
+    next.league.closed = { ...(next.league.closed ?? {}), [season.month]: { at: now, burned, pool: emitted, cap: MONTH_CAP, paid } };
+    for (const old of Object.keys(next.league.closed).sort().slice(0, -KEEP_MONTHS)) delete next.league.closed[old];
+    for (const old of Object.keys(next.league.points).sort().slice(0, -KEEP_MONTHS)) delete next.league.points[old];
+  } else {
+    return world; // a clock that went backwards closes nothing
+  }
+  next.league.season = { month, burnedAtStart: burnedNow };
+  return next;
+}
+
 /** What one player sees of the league. `nameOf(userId)` gives a stable's public name. */
 export function leagueView(world, userId, { now, nameOf = () => null } = {}) {
   const l = league(world);
   const month = monthOf(now);
-  const table = Object.entries(l.points[month] ?? {}).map(([id, points]) => ({ stable: nameOf(id) ?? "—", points, mine: id === userId })).sort((a, b) => b.points - a.points);
+  const burned = burnedThisMonth(world);
+  const pool = monthPool(burned);
+  const share = new Map(monthShares(l.points[month], pool).map((row) => [row.userId, row.amount]));
+  const table = Object.entries(l.points[month] ?? {}).map(([id, points]) => ({ stable: nameOf(id) ?? "—", points, mine: id === userId, prize: share.get(id) ?? 0 })).sort((a, b) => b.points - a.points);
+  const lastMonth = Object.keys(l.closed ?? {}).sort().pop() ?? null;
+  const last = lastMonth ? l.closed[lastMonth] : null;
   const card = (m) => ({
     id: m.id,
     class: m.class,
@@ -229,6 +295,9 @@ export function leagueView(world, userId, { now, nameOf = () => null } = {}) {
     upcoming: l.meetings.filter((m) => m.state === "open" || m.state === "posted").map(card),
     results: l.meetings.filter((m) => m.state === "run").slice(-6).reverse().map(card),
     month,
+    // the month's prize so far: what the pool would be if the month ended now, and its rule
+    prize: { burned, pool, cap: MONTH_CAP, ratio: MONTH_BURN_RATIO, places: MONTH_PLACES, endsAt: Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1) },
+    last: last ? { month: lastMonth, burned: last.burned, pool: last.pool, paid: last.paid.map((row) => ({ stable: nameOf(row.userId) ?? "—", points: row.points, amount: row.amount, mine: row.userId === userId })) } : null,
     table: table.slice(0, 20),
     record: Object.fromEntries(world.stalls.filter((s) => s.userId === userId).map((s) => [s.horseId, l.record[s.horseId] ?? { starts: 0, wins: 0, places: 0, earned: 0 }])),
   };

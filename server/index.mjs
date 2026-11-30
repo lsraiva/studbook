@@ -287,6 +287,7 @@ async function leagueTick(now) {
   try {
     await worldChange((w) => League.ensureMeetings(w, now, leagueOpts));
     await worldChange((w) => Lease.sweep(w, now));
+    await worldChange((w) => League.closeMonth(w, now));
     for (const meeting of world.league.meetings) {
       // a meeting at the post that nobody is running: the server restarted, or the race failed
       if (meeting.state === "posted" && !leagueLives.has(meeting.id)) { await worldChange((w) => League.callOff(w, meeting.id)); continue; }
