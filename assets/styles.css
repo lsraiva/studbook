@@ -2114,3 +2114,17 @@
       .world-meta { margin: 0; color: var(--dim); font-size: var(--step--1); }
       .world-rent { margin: 0; } .world-rent b { color: var(--brass); }
       .world-tenants { margin: 0; padding-left: 1.1rem; font-size: var(--step--1); color: var(--muted); }
+
+      /* the league: the card, the results, the table */
+      .league-card, .league-results { display: grid; gap: var(--space-2); }
+      .league-meeting { display: flex; gap: var(--space-3); justify-content: space-between; align-items: center; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); }
+      .league-meeting.mine { border-color: var(--brass); }
+      .league-meeting h4, .league-result h4 { margin: 0; font-size: var(--step-0); }
+      .league-act, .league-enter { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+      .league-act button, .league-enter select { min-height: 44px; }
+      .league-horse { color: var(--muted); font-size: var(--step--1); }
+      .league-result { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); }
+      .league-result ol { margin: var(--space-2) 0 0; padding-left: 1.3rem; display: grid; gap: 2px; }
+      .league-result li span { color: var(--dim); font-size: var(--step--1); }
+      .league-result li em { font-style: normal; color: var(--brass); float: right; font-variant-numeric: tabular-nums; }
+      .league-result li.mine b, #world tr.mine th { color: var(--brass); }

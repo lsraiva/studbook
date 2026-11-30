@@ -367,7 +367,9 @@ function worldPayload(userId) {
   const room = roomOf(userId);
   const stable = room ? stableOf(room.state, userId) : null;
   const classes = Object.fromEntries((stable?.horses ?? []).map((id) => horseById(room.state, id)).filter((horse) => horse && !horse.retired && horse.age >= 2).map((horse) => [horse.id, League.classOf(horse.value)]));
-  return { ...World.worldView(world, userId, { now, nameOf: stableNameOf }), league: world.league ? { ...League.leagueView(world, userId, { now, nameOf: stableNameOf }), every: LEAGUE_EVERY_MS, classes } : null };
+  // the card as it will be at the next tick, so a first look already shows the coming meetings
+  const carded = League.ensureMeetings(world, now, leagueOpts);
+  return { ...World.worldView(world, userId, { now, nameOf: stableNameOf }), league: { ...League.leagueView(carded, userId, { now, nameOf: stableNameOf }), every: LEAGUE_EVERY_MS, classes } };
 }
 function requireWorld() {
   if (!WORLD_ON || !world) throw httpError(404, "no such endpoint", "noworld");

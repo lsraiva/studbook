@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.69.0";
-import { paintCoat } from "./coat-portrait.js?v=0.69.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.69.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.69.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.70.0";
+import { paintCoat } from "./coat-portrait.js?v=0.70.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.70.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.70.0";
 
 import {
   applyAction,
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.69.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.70.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2661,7 +2661,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.69.0");
+      module ??= await import("./registry-card.js?v=0.70.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2725,7 +2725,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.69.0");
+  recapModule ??= import("./recap.js?v=0.70.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2847,8 +2847,16 @@ function daysLeft(until) {
   const days = Math.floor(ms / 86_400_000), hours = Math.floor((ms % 86_400_000) / 3_600_000);
   return days >= 1 ? `${nf(days)} ${days === 1 ? "dia" : "dias"}` : `${nf(Math.max(1, hours))} h`;
 }
+let worldEpoch = 0; // moves each time the player changes something
 async function worldCall(path, body) {
-  const out = await cloudApi(path, body === undefined ? { token: tokenStore.get() } : { method: "POST", token: tokenStore.get(), body });
+  const change = body !== undefined;
+  if (change) worldEpoch += 1;
+  const asked = worldEpoch;
+  const out = await cloudApi(path, change ? { method: "POST", token: tokenStore.get(), body } : { token: tokenStore.get() });
+  // a look that was asked before a change and answered after it is old news: the change's own
+  // answer is the newer picture, and must not be painted over
+  if (!change && asked !== worldEpoch) return worldData;
+  if (change) worldEpoch += 1;
   worldData = out.world;
   renderWorld();
   return out.world;
@@ -2860,13 +2868,16 @@ function worldTick(v) {
   panel.hidden = !on;
   if (!on) { worldData = null; return; }
   // ask when the panel first appears, and again now and then: other players rent and buy too
-  if (!worldLoading && Date.now() - worldAsked > 20_000) {
+  const soon = (worldData?.league?.upcoming ?? []).some((m) => m.startsAt - Date.now() < 90_000);
+  if (!worldLoading && Date.now() - worldAsked > (soon ? 5_000 : 20_000)) {
     worldLoading = true;
     worldAsked = Date.now();
     worldCall("/api/world").catch(() => {}).finally(() => { worldLoading = false; });
   }
   renderWorld();
 }
+// the league moves on its own clock: look again while the panel is there, whatever else is happening
+setInterval(() => { if (view?.world && !document.hidden && !officialOpen) worldTick(view); }, 5_000);
 async function worldDo(button, path, body, done) {
   if (button) button.disabled = true;
   try {
@@ -2876,6 +2887,46 @@ async function worldDo(button, path, body, done) {
     toast(translateMessage(error?.message ?? String(error)), true);
     renderWorld();
   }
+}
+const LEAGUE_GOING = { sprint: "Sprint · 1.200 m", mile: "Milha · 1.600 m", classic: "Clássico · 2.000 m", flying: "Largada lançada · 1.000 m", yielding: "Pista macia · 2.200 m", staying: "Fundo · 2.800 m", heavy: "Pista pesada · 2.000 m" };
+/** The league's part of the panel: the card, the last results and the month's table. */
+function renderLeague(w) {
+  const l = w.league;
+  if (!l) return "";
+  const active = new Map(w.registered.filter((r) => r.active).map((r) => [r.horseId, r]));
+  const busy = new Set(l.upcoming.map((m) => m.mine).filter(Boolean));
+  const meeting = (m) => {
+    const fit = [...active.values()].filter((r) => l.classes[r.horseId] === m.class && !busy.has(r.horseId));
+    const purse = Math.floor(m.entered * l.fee * 0.8) + l.subsidy;
+    let act = "";
+    if (m.mine) {
+      act = `<button class="brass" type="button" data-league-ride="${esc(m.id)}">Aguardar a largada e montar</button>` +
+        (m.state === "open" ? `<button class="tiny" type="button" data-league-withdraw="${esc(m.id)}">Retirar</button>` : "");
+    } else if (m.state === "posted") {
+      act = `<button class="tiny" type="button" data-league-ride="${esc(m.id)}">Assistir</button>`;
+    } else if (fit.length) {
+      act = `<form class="league-enter" data-league-enter="${esc(m.id)}">` +
+        (fit.length > 1 ? `<select name="horse" aria-label="Cavalo">${fit.map((r) => `<option value="${esc(r.horseId)}">${esc(r.horse)}</option>`).join("")}</select>` : `<input type="hidden" name="horse" value="${esc(fit[0].horseId)}"><span class="league-horse">${esc(fit[0].horse)}</span>`) +
+        `<button class="brass" type="submit">Inscrever · ${esc(stud(l.fee))}</button></form>`;
+    } else {
+      act = `<span class="hint">sem cavalo seu desta classe com baia paga</span>`;
+    }
+    return `<article class="league-meeting${m.mine ? " mine" : ""}" data-meeting="${esc(m.id)}"><div><h4>Classe ${esc(m.class)} · ${esc(LEAGUE_GOING[m.going] ?? m.going)}</h4>` +
+      `<p class="world-meta">${m.state === "posted" ? "na largada" : `largada em <span class="countdown" data-closes="${m.startsAt}" role="timer">${remaining(m.startsAt)}</span>`} · ${nf(m.entered)} ${m.entered === 1 ? "inscrito" : "inscritos"} · bolsa estimada ${esc(stud(purse))}</p></div>` +
+      `<div class="league-act">${act}</div></article>`;
+  };
+  const result = (m) =>
+    `<article class="league-result"><h4>Classe ${esc(m.class)} · ${esc(LEAGUE_GOING[m.going] ?? m.going)} · bolsa ${esc(stud(m.result.purse))}</h4><ol>` +
+    m.result.order.slice(0, 4).map((row) => `<li class="${row.mine ? "mine" : ""}"><b>${esc(row.name)}</b> <span>${esc(row.stable)}</span> <em>${row.prize ? esc(stud(row.prize)) : "—"}</em></li>`).join("") +
+    `</ol>${m.result.order.some((row) => row.mine && row.place > 4) ? `<p class="hint">O seu chegou em ${nf(m.result.order.find((row) => row.mine).place)}.º.</p>` : ""}</article>`;
+  const table = l.table.length
+    ? `<table aria-label="Tabela do mês"><thead><tr><th scope="col">Haras</th><th scope="col">Pontos</th></tr></thead><tbody>${l.table.map((row) => `<tr class="${row.mine ? "mine" : ""}"><th scope="row">${esc(row.stable)}</th><td>${nf(row.points)}</td></tr>`).join("")}</tbody></table>`
+    : `<p class="hint">Ninguém pontuou neste mês ainda. Os quatro primeiros de cada reunião marcam 10, 6, 4 e 2 pontos.</p>`;
+  return `<h3>Próximas reuniões</h3>` +
+    `<p class="world-note">Uma reunião a cada ${nf(Math.round(l.every / 60_000))} minutos, por classe. A inscrição custa ${esc(stud(l.fee))}: 80% viram bolsa, 10% são queimados e 10% vão para a tesouraria. A bolsa de prêmios completa o prêmio, que paga os quatro primeiros (50, 25, 15 e 10%). A casa completa o campo até ${nf(l.field)} cavalos.</p>` +
+    `<div class="league-card">${l.upcoming.map(meeting).join("") || `<p class="hint">Nenhuma reunião marcada.</p>`}</div>` +
+    (l.results.length ? `<h3>Últimos resultados</h3><div class="league-results">${l.results.map(result).join("")}</div>` : "") +
+    `<h3>Tabela de ${esc(l.month)}</h3>` + table;
 }
 function renderWorld() {
   const host = el("world");
@@ -2932,6 +2983,7 @@ function renderWorld() {
     wallet +
     `<h3>Seus cavalos na Liga</h3>` + reg + form +
     (mine.length ? `<h3>Seu haras</h3><p class="world-note">Aluguel recebido até agora: <b>${esc(stud(earned))}</b>. Você define o preço entre ${nf(w.fees.rent.min)} e ${nf(w.fees.rent.max)} $STUD por semana.</p>` : "") +
+    renderLeague(w) +
     `<h3>Haras</h3><div class="world-grid">${order.map(card).join("")}</div>` +
     books +
     `<p class="world-supply">Token de teste em circulação: ${esc(stud(w.supply.circulating))} · queimado: ${esc(stud(w.supply.burned))} · bolsa de prêmios: ${esc(stud(w.supply.prizes))}</p>`;
@@ -2941,6 +2993,18 @@ document.addEventListener("click", (event) => {
   if (grant) return void worldDo(grant, "/api/world/grant", {}, "tokens de teste recebidos");
   const buy = event.target.closest?.("[data-world-buy]");
   if (buy) return void worldDo(buy, "/api/world/haras/buy", { harasId: buy.dataset.worldBuy }, "haras comprado");
+  const ride = event.target.closest?.("[data-league-ride]");
+  if (ride) {
+    if (officialOpen) return;
+    return void rideOfficialOnline(leagueRace(ride.dataset.leagueRide)).catch((error) => {
+      document.querySelectorAll(".race-stage").forEach((node) => node.remove());
+      document.body.classList.remove("stage-open");
+      officialOpen = false;
+      toast(translateMessage(error?.message ?? String(error)), true);
+    });
+  }
+  const out = event.target.closest?.("[data-league-withdraw]");
+  if (out) return void worldDo(out, "/api/world/league/withdraw", { meetingId: out.dataset.leagueWithdraw }, "inscrição retirada e devolvida");
   const renew = event.target.closest?.("[data-world-renew]");
   if (renew) return void worldDo(renew, "/api/world/renew", { horseId: renew.dataset.worldRenew }, "baia renovada por mais uma semana");
 });
@@ -2949,6 +3013,10 @@ document.addEventListener("submit", (event) => {
   if (form?.id === "world-register") {
     event.preventDefault();
     return void worldDo(form.querySelector("button"), "/api/world/register", { horseId: form.horse.value, harasId: form.haras.value }, "cavalo registrado na Liga");
+  }
+  if (form?.dataset?.leagueEnter) {
+    event.preventDefault();
+    return void worldDo(form.querySelector("button"), "/api/world/league/enter", { meetingId: form.dataset.leagueEnter, horseId: form.horse.value }, "cavalo inscrito na reunião");
   }
   if (form?.dataset?.worldHaras) {
     event.preventDefault();
@@ -3490,7 +3558,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.69.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.70.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -5022,10 +5090,22 @@ async function rideOfficialOffline() {
 }
 
 /** Online: the waiting room, then the race on the room's clock. */
-async function rideOfficialOnline() {
+const ROOM_RACE = {
+  live: () => cloudApi("/api/race/live", { token: tokenStore.get() }),
+  order: (key, inputs) => cloudApi("/api/race/live/order", { method: "POST", token: tokenStore.get(), body: { key, inputs } }),
+  after: () => send({ type: "join", playerId: playerId() }),
+};
+/** A league meeting as a race to wait for and ride: the same screen, another source. */
+const leagueRace = (meetingId) => ({
+  live: () => cloudApi(`/api/league/live?meeting=${encodeURIComponent(meetingId)}`, { token: tokenStore.get() }),
+  order: (key, inputs) => cloudApi("/api/league/live/order", { method: "POST", token: tokenStore.get(), body: { meeting: meetingId, inputs } }),
+  after: () => { worldAsked = 0; worldCall("/api/world").catch(() => {}); },
+  league: true,
+});
+async function rideOfficialOnline(source = ROOM_RACE) {
   const { SideRaceScene } = await import("./race/side-scene.js");
   const stage = officialStage();
-  const refresh = () => send({ type: "join", playerId: playerId() });
+  const refresh = source.after;
   let scene = null;
   let timer = 0;
   let closed = false;
@@ -5072,9 +5152,11 @@ async function rideOfficialOnline() {
     if (closed) return;
     if (answer.phase === "waiting") {
       if (sawRace) return leave(); // it finished while we were not looking
+      if (source.league && answer.state === "void") { toast("reunião cancelada: a inscrição foi devolvida"); return leave(); }
       closesAt = performance.now() + answer.closesIn;
       const note = card.querySelector("#wait-note");
-      if (!answer.mine) note.textContent = "Você não tem corredor inscrito nesta reunião. Inscreva um cavalo para montar a corrida.";
+      if (source.league) note.textContent = answer.mine ? "Fique nesta tela: na hora marcada os cavalos vão para a largada e você monta o seu. O prêmio desta corrida é pago em $STUD de teste." : "Você não tem cavalo nesta reunião. Pode assistir quando ela começar.";
+      else if (!answer.mine) note.textContent = "Você não tem corredor inscrito nesta reunião. Inscreva um cavalo para montar a corrida.";
       else if (!answer.possible) note.textContent = "Esta reunião ainda não tem corredores suficientes para uma corrida ao vivo.";
       return;
     }
@@ -5093,7 +5175,7 @@ async function rideOfficialOnline() {
         official: { speed, clock, onFinish: () => { refresh(); setTimeout(refresh, 2500); } },
         ride: mine && !over ? {
           key: mine.key,
-          send: (inputs) => cloudApi("/api/race/live/order", { method: "POST", token: tokenStore.get(), body: { key: mine.key, inputs } })
+          send: (inputs) => source.order(mine.key, inputs)
             .then((reply) => { hear(reply); return reply.race; }),
         } : null,
         onClose: leave,
@@ -5112,7 +5194,7 @@ async function rideOfficialOnline() {
   const poll = async () => {
     if (closed) return;
     try {
-      apply(await cloudApi("/api/race/live", { token: tokenStore.get() }));
+      apply(await source.live());
     } catch (error) {
       if (error?.code === "offline" || error?.status === 401) { toast(translateMessage(error.message), true); return leave(); }
     }

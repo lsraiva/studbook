@@ -783,6 +783,14 @@ const ERROR_MAP = new Map(Object.entries({
   "that session expired — sign in again": "Sua sessão expirou. Entre novamente.",
   "the meeting closes on the clock — enter your runners and wait": "A reunião fecha no relógio: inscreva seus corredores e aguarde.",
   "not enough $STUD": "Saldo de $STUD insuficiente.",
+  "entries for that meeting are closed": "As inscrições dessa reunião estão encerradas.",
+  "the horse's stall is not paid up to the day of the race": "A baia do cavalo não está paga até a hora da corrida.",
+  "one horse per stable in a meeting": "Um cavalo por haras em cada reunião.",
+  "that meeting is full": "Essa reunião está cheia.",
+  "that horse is already entered in a meeting": "Esse cavalo já está inscrito em uma reunião.",
+  "you have no horse in that meeting": "Você não tem cavalo nessa reunião.",
+  "no such meeting": "Reunião não encontrada.",
+  "that horse is not of an age to race": "Esse cavalo ainda não tem idade para correr.",
   "this account has already drawn its test tokens": "Esta conta já recebeu os tokens de teste.",
   "that haras already has an owner": "Esse haras já tem dono.",
   "that haras is not for sale": "Esse haras não está à venda.",
@@ -828,6 +836,8 @@ export function translateError(message) {
   const exact = ERROR_MAP.get(message);
   if (exact) return exact;
   if (/^no such (room|endpoint)/i.test(message)) return "Não encontrado.";
+  const klass = message.match(/^that meeting is for class ([ABC]) horses$/);
+  if (klass) return `Essa reunião é para cavalos da classe ${klass[1]}.`;
   if (/^that is not a valid address/i.test(message)) return "Endereço de carteira inválido.";
   if (/^the chain relayer is not wired yet/i.test(message)) return "O relayer da rede ainda não está conectado.";
   return message;
