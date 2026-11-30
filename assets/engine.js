@@ -877,12 +877,91 @@ function looksOf(state) {
   return out;
 }
 
+/**
+ * The books. Every movement of a stable's balance goes through `book`, which moves the money and
+ * writes down what it was: nothing else in this file may touch `guineas`. A stable keeps, by
+ * kind of movement, its totals for each of the last BOOK_SEASONS seasons and for its whole life
+ * since the books were opened, and the balance it opened them with. So at any moment
+ *
+ *     balance = opening balance + everything in the books
+ *
+ * and a balance that does not add up is a bug or a tampered save, found by `booksBalance`.
+ *
+ * Kinds are of three sorts. A SOURCE is money the house creates (a prize, a horse it buys). A
+ * SINK is money the house destroys (an entry fee, upkeep, care). A TRANSFER passes between
+ * stables: what a buyer pays and what a seller receives; the difference between the two is the
+ * market's rake, which is destroyed too.
+ */
+const BOOK_SEASONS = 8;
+const BOOK_SOURCES = Object.freeze(["prize", "houseSale", "forcedSale", "relief", "stipend", "premium", "grant"]);
+const BOOK_SINKS = Object.freeze(["fee", "upkeep", "care", "prep", "certify", "item", "starter", "stipendCap"]);
+const BOOK_TRANSFERS = Object.freeze(["marketBuy", "marketSale"]);
+const BOOK_KINDS = Object.freeze([...BOOK_SOURCES, ...BOOK_SINKS, ...BOOK_TRANSFERS]);
+function book(state, stable, amount, kind) {
+  if (!BOOK_KINDS.includes(kind)) throw new Error(`unknown kind of movement: ${kind}`);
+  if (!Number.isFinite(amount)) throw new Error(`a movement must be a number: ${kind}`);
+  // the books of a stable that existed before them open on the balance it had
+  if (!stable.books) stable.books = { open: stable.guineas, from: state.season ?? 1, life: {}, seasons: {} };
+  stable.guineas += amount;
+  if (amount === 0) return;
+  const books = stable.books;
+  const season = String(state.season ?? 1);
+  books.life[kind] = (books.life[kind] ?? 0) + amount;
+  const row = (books.seasons[season] ??= {});
+  row[kind] = (row[kind] ?? 0) + amount;
+  for (const key of Object.keys(books.seasons)) if (Number(key) <= Number(season) - BOOK_SEASONS) delete books.seasons[key];
+}
+/** Does the balance add up? { ok, expected, balance }. A stable with no books yet has nothing to check. */
+function booksBalance(stable) {
+  if (!stable?.books) return { ok: true, expected: stable?.guineas ?? 0, balance: stable?.guineas ?? 0 };
+  const expected = stable.books.open + Object.values(stable.books.life).reduce((sum, value) => sum + value, 0);
+  return { ok: Math.abs(expected - stable.guineas) < 1e-6, expected, balance: stable.guineas };
+}
+/** One season of a stable's books as the page shows it: what came in, what went out, by kind. */
+function statementRows(row) {
+  return Object.entries(row ?? {})
+    .filter(([, amount]) => amount !== 0)
+    .map(([kind, amount]) => ({ kind, amount: Math.round(amount), sort: BOOK_SOURCES.includes(kind) ? "source" : BOOK_SINKS.includes(kind) ? "sink" : "transfer" }))
+    .sort((a, b) => b.amount - a.amount);
+}
+function statementOf(state, stable) {
+  const books = stable?.books;
+  if (!books) return null;
+  const season = state.season ?? 1;
+  const total = (rows) => rows.reduce((sum, row) => sum + row.amount, 0);
+  const now = statementRows(books.seasons[String(season)]);
+  const last = statementRows(books.seasons[String(season - 1)]);
+  const life = statementRows(books.life);
+  return { season, from: books.from, now, nowNet: total(now), last, lastNet: total(last), life, lifeNet: total(life), adds: booksBalance(stable).ok };
+}
+/**
+ * The room's economy as its books tell it: what the house created and destroyed for human
+ * stables, and what the market took between them. The health of the currency is sinks ÷ sources.
+ */
+function economyOf(state, { humansOnly = true } = {}) {
+  const out = { stables: 0, sources: 0, sinks: 0, market: 0, byKind: {}, unbalanced: 0 };
+  for (const stable of state.stables ?? []) {
+    if (humansOnly && !stable.player) continue;
+    if (!stable.books) continue;
+    out.stables += 1;
+    if (!booksBalance(stable).ok) out.unbalanced += 1;
+    for (const [kind, amount] of Object.entries(stable.books.life)) {
+      out.byKind[kind] = (out.byKind[kind] ?? 0) + amount;
+      if (BOOK_SOURCES.includes(kind)) out.sources += amount;
+      else if (BOOK_SINKS.includes(kind)) out.sinks -= amount;
+      else out.market += amount;
+    }
+  }
+  return out;
+}
+
 function freshStable(state, stableId, name, playerId) {
   return {
     id: stableId,
     name,
     player: playerId,
     guineas: START_BANK,
+    books: { open: START_BANK, from: state.season ?? 1, life: {}, seasons: {} },
     horses: [],
     straws: [],
     entries: [],
@@ -1752,7 +1831,7 @@ function applyAction(state, playerId, action) {
     const sire = horseById(next, straw.sire);
     const care = CARE_CHOICES.includes(action.care) ? action.care : "plain";
     const careCost = CARE_COST[care];
-    stable.guineas -= careCost;
+    book(next, stable, -careCost, "care");
     if (careCost) {
       next.ledger = [
         { season: next.season, text: `Breeding care (${care})`, amount: -careCost },
@@ -1850,8 +1929,8 @@ function applyAction(state, playerId, action) {
     if (!listing || !listing.straw) return next;
     const seller = next.stables.find((entry) => entry.id === listing.seller);
     const rake = Math.round(listing.price * MARKET_RAKE);
-    stable.guineas -= listing.price;
-    if (seller) seller.guineas += listing.price - rake;
+    book(next, stable, -listing.price, "marketBuy");
+    if (seller) book(next, seller, listing.price - rake, "marketSale");
     stable.straws.push({
       ...listing.straw,
       id: `s${next.nextStraw++}`,
@@ -1867,7 +1946,7 @@ function applyAction(state, playerId, action) {
 
   if (action.type === "buyItem") {
     const item = ITEMS[action.item];
-    stable.guineas -= item.price;
+    book(next, stable, -item.price, "item");
     stable.inventory = { ...(stable.inventory ?? {}), [action.item]: (stable.inventory?.[action.item] ?? 0) + 1 };
     next.ledger = [
       { season: next.season, text: `Bought ${item.name}`, amount: -item.price },
@@ -1903,7 +1982,7 @@ function applyAction(state, playerId, action) {
 
   if (action.type === "prepFoal") {
     const horse = horseById(next, action.horseId);
-    stable.guineas -= PREP_COST;
+    book(next, stable, -PREP_COST, "prep");
     horse.prepSeason = next.season;
     const raised = boostTrait(horse, action.trait);
     next.ledger = [
@@ -1918,7 +1997,7 @@ function applyAction(state, playerId, action) {
   if (action.type === "certify") {
     const horse = horseById(next, action.horseId);
     horse.certifiedBy = [...horse.certifiedBy, stable.id];
-    stable.guineas -= CERTIFY_COST;
+    book(next, stable, -CERTIFY_COST, "certify");
     log(next, `${stable.name} paid ${CERTIFY_COST} GNS to certify ${horse.name}.`, "market");
     return next;
   }
@@ -1983,9 +2062,9 @@ function applyAction(state, playerId, action) {
     const horse = horseById(next, lot.horseId);
     const seller = next.stables.find((entry) => entry.id === lot.seller);
     const rake = Math.round(lot.price * MARKET_RAKE);
-    stable.guineas -= lot.price;
+    book(next, stable, -lot.price, "marketBuy");
     if (seller) {
-      seller.guineas += lot.price - rake;
+      book(next, seller, lot.price - rake, "marketSale");
       seller.tally = { ...(seller.tally ?? { wins: 0, bred: 0 }), sold: (seller.tally?.sold ?? 0) + 1 };
     }
     if (horse) {
@@ -2013,7 +2092,7 @@ function applyAction(state, playerId, action) {
 
   if (action.type === "testGrant") {
     if (!TEST_TOOLS) return next;
-    stable.guineas += action.amount;
+    book(next, stable, action.amount, "grant");
     log(next, `Testing funds added: ${action.amount} GNS, a testing tool rather than an earning.`, "market");
     return next;
   }
@@ -2024,7 +2103,7 @@ function applyAction(state, playerId, action) {
     const players = state.players && state.players.length ? state.players : [playerId];
     const fresh = setup(players);
     const mine = stableOf(fresh, playerId);
-    if (mine) mine.guineas = action.bank;
+    if (mine) book(fresh, mine, action.bank - mine.guineas, "grant");
     log(
       fresh,
       `Started over from season 1 with a testing bank of ${action.bank} GNS, a testing tool rather than an earning.`,
@@ -2046,7 +2125,7 @@ function applyAction(state, playerId, action) {
   if (action.type === "sell") {
     const horse = horseById(next, action.horseId);
     const floor = Math.round(suggestedHorsePrice(horse) * HOUSE_HORSE_FLOOR);
-    stable.guineas += floor;
+    book(next, stable, floor, "houseSale");
     stable.tally = { ...(stable.tally ?? { wins: 0, bred: 0 }), sold: (stable.tally?.sold ?? 0) + 1 };
     burnHorse(next, horse);
     next.ledger = [
@@ -2093,7 +2172,7 @@ function applyAction(state, playerId, action) {
   if (action.type === "takeStarterOffer") {
     // The onboarding purchase: a covering from the best stallion in the world, once per
     // stable, at a price the first season can afford. This is the first thing coins buy.
-    stable.guineas -= STARTER_COVERING_PRICE;
+    book(next, stable, -STARTER_COVERING_PRICE, "starter");
     stable.starterOfferTaken = true;
     const best = next.horses
       .filter((horse) => horse.sex === "M" && !horse.retired)
@@ -2119,7 +2198,7 @@ function applyAction(state, playerId, action) {
   if (action.type === "addCoins") {
     if (!TEST_TOOLS) return next;
     const pack = COIN_PACKS.find((entry) => entry.pack === action.pack);
-    stable.guineas += pack.coins;
+    book(next, stable, pack.coins, "grant");
     next.ledger = [
       { season: next.season, text: `Coins: ${pack.pack}`, amount: pack.coins },
       ...next.ledger,
@@ -2266,7 +2345,7 @@ function runMeeting(state, { rides = null } = {}) {
       // has anything to pay with yet.
       const freePass = stable.passMeeting === `${state.season}:${state.meeting ?? 1}`;
       const fee = state.season <= 1 || freePass ? 0 : Math.min(ENTRY_FEE, Math.max(0, stable.guineas));
-      stable.guineas -= fee;
+      book(state, stable, -fee, "fee");
       entrants.push({ horse, stableId: stable.id });
     }
     // Entries are NOT cleared here any more. A season is three meetings, and making the
@@ -2325,7 +2404,7 @@ function runMeeting(state, { rides = null } = {}) {
       const stable = state.stables.find((s) => s.id === entry.stableId);
       horse.starts += 1;
       if (prize > 0 && stable) {
-        stable.guineas += prize;
+        book(state, stable, prize, "prize");
         horse.earnings += prize;
       }
       if (index === 0) {
@@ -2462,9 +2541,9 @@ function runTurnover(state) {
     if (!stable.id.startsWith("ai")) continue;
     // House money keeps rival stables solvent enough to trade, which is what gives a
     // solo player counterparties in the straw market. Once a season, not per meeting.
-    stable.guineas += AI_STIPEND;
+    book(state, stable, AI_STIPEND, "stipend");
     // The house keeps rivals liquid enough to buy, not rich enough to sit out the market.
-    if (stable.guineas > AI_TREASURY_CAP) stable.guineas = AI_TREASURY_CAP;
+    if (stable.guineas > AI_TREASURY_CAP) book(state, stable, AI_TREASURY_CAP - stable.guineas, "stipendCap");
     aiPrepareSeason(state, stable);
   }
 
@@ -2480,7 +2559,7 @@ function runTurnover(state) {
       if (!horse) continue;
       bill += Number.isFinite(horse.upkeep) ? horse.upkeep : upkeepFor(horse);
     }
-    stable.guineas -= bill;
+    book(state, stable, -bill, "upkeep");
     if (stable.guineas < 0) {
       // The house takes stock until the bill is covered - up to three a season - and credits
       // half of what it takes. A forced sale that paid nothing made the debt unpayable.
@@ -2493,7 +2572,7 @@ function runTurnover(state) {
           .sort((a, b) => a.value - b.value)[0];
         if (!cheapest) break;
         const credit = Math.round(suggestedHorsePrice(cheapest) * HOUSE_HORSE_FLOOR);
-        stable.guineas += credit;
+        book(state, stable, credit, "forcedSale");
         burnHorse(state, cheapest);
         stable.forcedSales += 1;
         taken += 1;
@@ -2508,7 +2587,7 @@ function runTurnover(state) {
           "upkeep",
         );
       }
-      stable.guineas = Math.max(stable.guineas, 0);
+      if (stable.guineas < 0) book(state, stable, -stable.guineas, "relief");
     }
   }
 
@@ -2529,7 +2608,7 @@ function runTurnover(state) {
       .map((id) => horseById(state, id))
       .filter((horse) => horse && horse.retired);
     for (const pensioner of pensioners) {
-      stable.guineas += Math.round(suggestedHorsePrice(pensioner) * HOUSE_HORSE_FLOOR);
+      book(state, stable, Math.round(suggestedHorsePrice(pensioner) * HOUSE_HORSE_FLOOR), "houseSale");
       burnHorse(state, pensioner);
     }
     let active = stable.horses
@@ -2554,7 +2633,7 @@ function runTurnover(state) {
         });
         consigned += 1;
       } else {
-        stable.guineas += Math.round(suggestedHorsePrice(weakest) * HOUSE_HORSE_FLOOR);
+        book(state, stable, Math.round(suggestedHorsePrice(weakest) * HOUSE_HORSE_FLOOR), "houseSale");
         burnHorse(state, weakest);
       }
     }
@@ -2630,7 +2709,7 @@ function runTurnover(state) {
     if (!horse) continue;
     const seller = state.stables.find((entry) => entry.id === listing.seller);
     const floor = Math.round(suggestedHorsePrice(horse) * HOUSE_HORSE_FLOOR);
-    if (seller) seller.guineas += floor;
+    if (seller) book(state, seller, floor, "houseSale");
     burnHorse(state, horse);
     log(state, `${horse.name} was bought in at the house floor for ${floor} GNS.`, "market");
   }
@@ -2676,8 +2755,8 @@ function runTurnover(state) {
       const straw = seller.straws.splice(index, 1)[0];
       const sire = horseById(state, straw.sire);
       const rake = Math.round(want.price * MARKET_RAKE);
-      buyer.guineas -= want.price;
-      seller.guineas += want.price - rake;
+      book(state, buyer, -want.price, "marketBuy");
+      book(state, seller, want.price - rake, "marketSale");
       buyer.straws.push({ ...straw, id: `s${state.nextStraw++}` });
       log(
         state,
@@ -2751,7 +2830,7 @@ function runTurnover(state) {
         owner.horses.push(foal.id);
       owner.foalsBred = [...(owner.foalsBred ?? []), foal.id];
       if (BREEDER_PREMIUM > 0) {
-        owner.guineas += BREEDER_PREMIUM;
+        book(state, owner, BREEDER_PREMIUM, "premium");
         state.ledger = [
           { season: state.season, text: `Breeder's premium for ${foal.name}`, amount: BREEDER_PREMIUM },
           ...state.ledger,
@@ -2858,8 +2937,8 @@ function aiPrepareSeason(state, stable) {
     state.listings.splice(index, 1);
     const seller = state.stables.find((entry) => entry.id === wanted.listing.seller);
     const rake = Math.round(wanted.listing.price * MARKET_RAKE);
-    stable.guineas -= wanted.listing.price;
-    if (seller) seller.guineas += wanted.listing.price - rake;
+    book(state, stable, -wanted.listing.price, "marketBuy");
+    if (seller) book(state, seller, wanted.listing.price - rake, "marketSale");
     stable.straws.push({ ...wanted.listing.straw, id: `s${state.nextStraw++}` });
   }
 
@@ -2877,8 +2956,8 @@ function aiPrepareSeason(state, stable) {
       state.listings.splice(index, 1);
       const seller = state.stables.find((entry) => entry.id === candidate.listing.seller);
       const rake = Math.round(candidate.listing.price * MARKET_RAKE);
-      stable.guineas -= candidate.listing.price;
-      if (seller) seller.guineas += candidate.listing.price - rake;
+      book(state, stable, -candidate.listing.price, "marketBuy");
+      if (seller) book(state, seller, candidate.listing.price - rake, "marketSale");
       candidate.horse.owner = stable.id;
       candidate.horse.listed = false;
       stable.horses.push(candidate.horse.id);
@@ -3123,6 +3202,8 @@ function viewFor(state, playerId) {
           tactics: stable.tactics ?? {},
           bestFoalValue: stable.bestFoalValue ?? 0,
           album: albumOf(state, stable),
+          // the stable's own books: this season, the last one, and since they were opened
+          statement: statementOf(state, stable),
           bredCount: (stable.foalsBred ?? []).length,
           generations: generationsOf(state, stable),
           foals: [...(stable.foalsBred ?? [])]
@@ -3365,6 +3446,12 @@ function viewFor(state, playerId) {
 // a game the rules no longer describe. Bump this whenever the starting shape changes.
 
 export {
+  book,
+  booksBalance,
+  economyOf,
+  BOOK_SOURCES,
+  BOOK_SINKS,
+  BOOK_TRANSFERS,
   openPost,
   postOf,
   canPost,

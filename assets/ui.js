@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.67.0";
-import { paintCoat } from "./coat-portrait.js?v=0.67.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.67.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.67.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.68.0";
+import { paintCoat } from "./coat-portrait.js?v=0.68.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.68.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.68.0";
 
 import {
   applyAction,
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.67.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.68.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2661,7 +2661,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.67.0");
+      module ??= await import("./registry-card.js?v=0.68.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2725,7 +2725,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.67.0");
+  recapModule ??= import("./recap.js?v=0.68.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2830,6 +2830,54 @@ function renderAlbum(v) {
   }
 }
 const ALBUM_COAT_PT = { bay: "Castanho", chestnut: "Alazão", buckskin: "Baio", grey: "Tordilho", black: "Preto", roan: "Rosilho", palomino: "Palomino", cremello: "Isabelino" };
+
+/**
+ * The statement (Ledger screen): the stable's own books, as the engine keeps them. Every movement
+ * of the balance is in one of these lines; this season beside the last, and the total since the
+ * books were opened. Written in Portuguese, like the other newer panels.
+ */
+const STATEMENT_LABEL = {
+  prize: "Prêmios de corrida",
+  houseSale: "Cavalos vendidos à casa",
+  forcedSale: "Venda forçada para pagar a manutenção",
+  relief: "Dívida perdoada",
+  premium: "Prêmio de criador",
+  grant: "Fundos de teste",
+  fee: "Inscrições em corridas",
+  upkeep: "Manutenção dos cavalos",
+  care: "Cuidado na cruza",
+  prep: "Preparo de potro",
+  certify: "Certificação",
+  item: "Selaria",
+  starter: "Cobertura inicial",
+  marketBuy: "Compras no mercado",
+  marketSale: "Vendas no mercado",
+};
+const signed = (n) => `${n > 0 ? "+" : n < 0 ? "−" : ""}₲ ${nf(Math.abs(n))}`;
+function renderStatement(v) {
+  const host = el("statement");
+  if (!host) return;
+  const st = v.stable?.statement;
+  if (el("statement-season")) el("statement-season").textContent = nf(v.season ?? 1);
+  if (!st) {
+    host.innerHTML = `<p class="hint">O extrato começa no próximo movimento do seu saldo.</p>`;
+    return;
+  }
+  const column = (title, rows, net) => {
+    const lines = rows.length
+      ? rows.map((row) => `<tr class="${row.amount >= 0 ? "in" : "out"}"><th scope="row">${esc(STATEMENT_LABEL[row.kind] ?? row.kind)}</th><td>${signed(row.amount)}</td></tr>`).join("")
+      : `<tr><td colspan="2" class="hint">Nenhum movimento.</td></tr>`;
+    return `<div class="statement-col"><h3>${esc(title)}</h3><table aria-label="${esc(title)}"><tbody>${lines}</tbody>` +
+      `<tfoot><tr class="${net >= 0 ? "in" : "out"}"><th scope="row">Resultado</th><td>${signed(net)}</td></tr></tfoot></table></div>`;
+  };
+  host.innerHTML =
+    `<div class="statement-grid">` +
+    column("Esta temporada", st.now, st.nowNet) +
+    (st.season > st.from ? column("Temporada anterior", st.last, st.lastNet) : "") +
+    `</div>` +
+    `<p class="statement-life ${st.lifeNet >= 0 ? "in" : "out"}">Desde a temporada ${nf(st.from)}: <b>${signed(st.lifeNet)}</b></p>` +
+    (st.adds ? "" : `<p class="statement-warn" role="alert">O saldo não confere com o extrato. Avise o suporte.</p>`);
+}
 
 function renderFeats(v) {
   const box = el("feats");
@@ -3304,7 +3352,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.67.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.68.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -3646,6 +3694,7 @@ function draw() {
   renderTokens(); // offline too: the section says what it is, instead of standing empty
   renderAlbum(v);
   renderFeats(v);
+  renderStatement(v);
   recapTick(v);
   refineOdds(v);
   maybeReveal(v);

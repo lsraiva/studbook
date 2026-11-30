@@ -41,6 +41,8 @@ import {
   horseById,
   meta,
   runRound,
+  book,
+  economyOf,
   openPost,
   postOf,
   canPost,
@@ -108,6 +110,14 @@ async function writeJsonAtomic(path, value) {
 
 async function loadAll() {
   try {
+    for (const row of JSON.parse(await readFile(mintFile, "utf8"))) {
+      keptMints.set(row.nullifier, row);
+      if (Number.isInteger(row.tokenId) && row.mintMode === "simulated") simulatedMints = Math.max(simulatedMints, row.tokenId);
+    }
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error; // corruption is not "nothing was ever minted"
+  }
+  try {
     for (const user of JSON.parse(await readFile(userFile, "utf8"))) {
       users.set(user.id, user);
       emails.set(user.email, user.id);
@@ -151,6 +161,24 @@ async function loadAll() {
     }
   } catch (error) {
     if (error.code !== "ENOENT") throw error; // corruption is not an empty new game
+  }
+}
+
+/**
+ * What has been done with a mint intent (a wallet bound to it, a token id, a receipt) is kept on
+ * disk. The intents themselves are rebuilt from the rooms at start; without this file a restart
+ * forgot every token id and handed the same simulated ids out again.
+ */
+const mintFile = join(dataDir, "mints.json");
+const keptMints = new Map(); // nullifier -> { status, address, tokenId, txHash, mintMode }
+async function persistMints() {
+  const rows = [...mints.values()].filter((m) => m.status !== "unclaimed").map(({ nullifier, status, address, tokenId, txHash, mintMode }) => ({ nullifier, status, address, tokenId, txHash: txHash ?? null, mintMode: mintMode ?? null }));
+  try {
+    await writeJsonAtomic(mintFile, rows);
+  } catch (error) {
+    storageFault = true;
+    console.error("mints write failed:", error.message);
+    throw httpError(503, "save interrupted; writes paused pending recovery", "storage");
   }
 }
 
@@ -224,6 +252,9 @@ function issueMints(room) {
         tokenId: null,
         status: "unclaimed",
       };
+      // what was already done with this horse's token before the last restart
+      const kept = keptMints.get(nullifier);
+      if (kept) Object.assign(intent, { status: kept.status, address: kept.address ?? intent.address, tokenId: kept.tokenId ?? null, ...(kept.txHash ? { txHash: kept.txHash } : {}), ...(kept.mintMode ? { mintMode: kept.mintMode } : {}) });
       mints.set(nullifier, intent);
       fresh.push(intent);
     }
@@ -685,9 +716,9 @@ async function buyAcrossRooms(buyerId, roomId, listingId) {
     buyer.straws = [...(buyer.straws ?? []), { ...straw, id: `s${randStraw()}`, elite: Boolean(listing.select) }];
   }
 
-  buyer.guineas -= listing.price;
+  book(buyerRoom.state, buyer, -listing.price, "marketBuy");
   if (seller) {
-    seller.guineas += listing.price - rake;
+    book(sellerRoom.state, seller, listing.price - rake, "marketSale");
     seller.tally = { ...(seller.tally ?? { wins: 0, bred: 0 }), sold: (seller.tally?.sold ?? 0) + 1 };
   }
   sellerRoom.state.listings.splice(index, 1);
@@ -793,6 +824,57 @@ function touch(userId) {
   // coming back to a room that stopped: the meeting they find gets a whole clock, not an expired one
   if (room && soloIdle(room, now) && room.closesAt < now && !lives.has(room.id) && !roomLocks.has(room.id)) rearm(room);
   lastSeen.set(userId, now);
+  // the days this account played (days since 1970, the last ACTIVE_DAYS_KEPT of them): what
+  // retention is measured from. Written once per account per day, in the background.
+  const user = users.get(userId);
+  const day = Math.floor(now / DAY_MS);
+  if (user && !(user.days ?? []).includes(day)) {
+    user.days = [...(user.days ?? []), day].slice(-ACTIVE_DAYS_KEPT);
+    writeUsersFile().catch((error) => console.error("activity write failed:", error.message));
+  }
+}
+
+/**
+ * What the operator needs to see before anything is sold: who comes back, and whether the
+ * currency drains or floods. Read on the machine only (see /api/metrics).
+ *
+ * Retention here is rolling: of the accounts opened at least N days ago, the share that played
+ * on day N or later. Activity is recorded since 0.68, so older accounts read as not returned
+ * until they play again.
+ */
+const DAY_MS = 86_400_000;
+const ACTIVE_DAYS_KEPT = 120;
+function metrics(now = Date.now()) {
+  const today = Math.floor(now / DAY_MS);
+  const accounts = [...users.values()];
+  const active = (days) => accounts.filter((u) => (u.days ?? []).some((d) => today - d < days)).length;
+  const retention = (n) => {
+    const cohort = accounts.filter((u) => today - Math.floor(new Date(u.createdAt).getTime() / DAY_MS) >= n);
+    const back = cohort.filter((u) => { const born = Math.floor(new Date(u.createdAt).getTime() / DAY_MS); return (u.days ?? []).some((d) => d - born >= n); });
+    return { cohort: cohort.length, returned: back.length, rate: cohort.length ? Math.round((back.length / cohort.length) * 1000) / 1000 : null };
+  };
+  const economy = { stables: 0, sources: 0, sinks: 0, market: 0, byKind: {}, unbalanced: 0 };
+  let humanStables = 0, broke = 0, guineas = 0;
+  for (const room of rooms.values()) {
+    for (const stable of room.state.stables) {
+      if (!stable.player) continue;
+      humanStables += 1;
+      guineas += stable.guineas;
+      if (stable.guineas < 15) broke += 1; // cannot pay one entry fee
+    }
+    const e = economyOf(room.state);
+    economy.stables += e.stables; economy.sources += e.sources; economy.sinks += e.sinks; economy.market += e.market; economy.unbalanced += e.unbalanced;
+    for (const [kind, amount] of Object.entries(e.byKind)) economy.byKind[kind] = Math.round((economy.byKind[kind] ?? 0) + amount);
+  }
+  return {
+    at: new Date(now).toISOString(),
+    accounts: { total: accounts.length, verified: accounts.filter((u) => u.verified).length, withWallet: accounts.filter((u) => u.wallet).length, activeToday: active(1), active7: active(7), active30: active(30) },
+    retention: { d1: retention(1), d7: retention(7), d30: retention(30) },
+    stables: { human: humanStables, broke, guineas: Math.round(guineas) },
+    // since each stable's books were opened: what the house created and destroyed for players
+    economy: { ...economy, sources: Math.round(economy.sources), sinks: Math.round(economy.sinks), market: Math.round(economy.market), sinksOverSources: economy.sources > 0 ? Math.round((economy.sinks / economy.sources) * 100) / 100 : null },
+    mints: { total: mints.size, minted: [...mints.values()].filter((m) => m.status === "minted").length, pending: [...mints.values()].filter((m) => m.status === "pending").length },
+  };
 }
 
 function requireUser(req) {
@@ -826,6 +908,14 @@ const server = createServer(async (req, res) => {
       return send(res, 200, onMachine
         ? { ...publicHealth, accounts: users.size, revision: RELEASE_SHA, uptime: Math.round(process.uptime()) }
         : publicHealth);
+    }
+
+    // The operator's numbers: accounts, who comes back, the currency's balance. On the machine
+    // only (`fly ssh console`, then `wget -qO- localhost:PORT/api/metrics`); elsewhere it does not exist.
+    if (path === "/api/metrics" && req.method === "GET") {
+      const onMachine = /^(::1|127\.\d+\.\d+\.\d+|::ffff:127\.\d+\.\d+\.\d+)$/.test(req.socket?.remoteAddress ?? "") && !req.headers["fly-client-ip"];
+      if (!onMachine) return send(res, 404, { error: "no such endpoint" });
+      return send(res, 200, metrics());
     }
 
     if ((path === "/api/register" || path === "/api/login") && req.method === "POST") {
@@ -995,6 +1085,7 @@ const server = createServer(async (req, res) => {
           intent.status = "pending";
         }
       }
+      await persistMints();
       return send(res, 200, { wallet: address });
     }
 
@@ -1061,6 +1152,7 @@ const server = createServer(async (req, res) => {
       intent.tokenId = tokenId;
       intent.status = "minted";
       intent.mintMode = MINT_MODE;
+      await persistMints();
       return send(res, 200, { mint: intent });
     }
 
@@ -1312,6 +1404,9 @@ for (const room of rooms.values()) {
     userRoom.set(player, room.id);
   }
 }
+// every horse a human owns has its mint intent from the start, not from its room's next turn:
+// a player who asks for their tokens right after a restart sees them, with what was already done
+for (const room of rooms.values()) issueMints(room);
 setInterval(() => {
   tick().catch((error) => console.error("tick:", error.message));
 }, 2000);
