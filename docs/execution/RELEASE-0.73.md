@@ -1,6 +1,6 @@
 # Release 0.73.0 — the month's prize
 
-State: **not deployed** (branch `feat/month-prize-20261201`).
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `af4a3c2aa0f340580235200dee47190ffd99088c`. Pre-deploy backup `20261130T192843Z` (SHA256 `950fe4a2…e5c5`, matched on the machine), restore tested: 24 accounts, 809 horses, 0 problems; on the restored `world.json` the calendar was noted without moving a balance and a trial close of November passed the audit. After the deploy: supply unchanged (20,000 minted, 0 emitted, 1,612 burned), audit true, and the world on disk notes `2026-11` as the month being played. No stable had scored a point in November at that moment, so unless one does before midnight UTC the first close emits nothing. The machine stops when idle: a month is closed at the first tick after it wakes.
 
 Fifth release of stage 2 of `docs/MONETIZATION-PLAN.md`: the league's monthly prize, which is the only place the game creates new tokens for play. Everything else a player wins was paid in by players. Part of the world (`STUDBOOK_WORLD=test`), in the test token.
 
