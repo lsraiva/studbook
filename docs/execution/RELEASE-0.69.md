@@ -1,6 +1,6 @@
 # Release 0.69.0 — the world above the rooms: test token, haras, registered horses
 
-State: **in review**, not deployed.
+State: **deployed** 2026-11-30 to `studbook-luann` (gru), revision `ae193553720db616b0ad70f6c556a64e23bfed7b`, **with the world switched off** (`STUDBOOK_WORLD` is not set there: `/api/world` answers 404 and no `world.json` exists). Pre-deploy backup `20261130T133011Z` (SHA256 `d6fd46ec…b0a1`, matched on the machine), restore tested: 22 accounts, 746 horses, 0 problems. CI needed three rounds for one phone-width check: a select as wide as its longest option, then a button label that did not wrap, then a measurement taken before the fonts were in.
 
 First release of stage 2 of `docs/MONETIZATION-PLAN.md`. A room is one player's game; this adds what players share. **Off by default**: it exists only on a server started with `STUDBOOK_WORLD=test`.
 
