@@ -90,6 +90,7 @@ export function leaseView(world, userId, { now, nameOf = () => null, infoOf = ()
     stallPaid: Boolean(stall && stall.until > now),
     record: record(horseId),
     cert: certificateOf(world, horseId),
+    trophies: (world.league?.trophies ?? []).filter((t) => t.horseId === horseId).length,
     ...(infoOf(horseId, lease.owner) ?? {}),
   });
   return {

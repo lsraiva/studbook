@@ -50,6 +50,8 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   await expect(panel.locator('#month-prize')).toContainText('Prêmio do mês, se fechasse agora');
   await expect(panel.locator('#month-prize')).toContainText('teto de 10,000 $STUD');
   await expect(panel.locator('#month-prize .countdown')).toBeVisible();
+  // no trophy yet, and the panel says what earns one
+  await expect(panel.locator('#trophies-none')).toContainText('Troféu não vale token');
   // each meeting names its class, its course and when it is off
   await expect(panel.locator('.league-meeting h4').first()).toContainText(/Classe [ABC] · /);
   await expect(panel.locator('.league-meeting .countdown').first()).toBeVisible();
@@ -98,6 +100,13 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   const run = world.league.meetings.find((m) => m.state === 'run');
   expect(run.result.order.length).toBe(8);
   expect(run.result.order.filter((r) => !r.house).length).toBe(1);
+  // a first win leaves a trophy, on the player's list and in the hall; any other place leaves none
+  if (run.result.order[0].house) await expect(panel.locator('#trophies-mine')).toHaveCount(0);
+  else {
+    await expect(panel.locator('#trophies-mine li').first()).toContainText('Primeira vitória na Liga', { timeout: 30000 });
+    await expect(panel.locator('#trophies-hall li').first()).toContainText('Primeira vitória na Liga');
+    await expect(panel.locator('.world-tag.trophy')).toHaveText('1 troféu');
+  }
   // (when this player's horse finished in the first four: otherwise nobody has points yet)
   const monthTable = panel.locator('table[aria-label="Tabela do mês"]');
   if (run.result.order.some((r) => !r.house && r.place <= 4)) await expect(monthTable.locator('thead')).toContainText('Prêmio hoje');

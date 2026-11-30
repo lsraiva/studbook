@@ -13,6 +13,8 @@
  * a house horse wins goes back to the prize pool. Placings also score points for the month's
  * league table.
  *
+ * Wins and months leave trophies (see TROPHIES below): marks only, they move no token.
+ *
  * When a month ends, the top of its table shares the month's prize: see MONTH_CAP below.
  *
  * A horse on lease (server/lease.mjs) is entered and ridden by its rider; its prize is split
@@ -47,6 +49,14 @@ export const MONTH_CAP = 10_000;    // test scale; the real schedule is in docs/
 export const MONTH_BURN_RATIO = 1.5;
 export const MONTH_PLACES = 10;     // stables that share the pool, in proportion to their points
 export const KEEP_MONTHS = 12;
+/**
+ * Trophies: marks of what was done in the league, kept for good. They move no token and change
+ * no horse. A race trophy belongs to the horse and to whoever rode it (and names its owner, when
+ * it ran on lease); a month's trophy belongs to the stable.
+ */
+export const TROPHIES = Object.freeze(["firstWin", "fiveWins", "homebred", "monthChampion", "monthSecond", "monthThird"]);
+export const KEEP_TROPHIES = 2000;
+const award = (world, trophy) => { const list = (world.league.trophies ??= []); list.push(trophy); if (list.length > KEEP_TROPHIES) list.splice(0, list.length - KEEP_TROPHIES); };
 const HOUR = 3_600_000;
 
 /** A horse's class, from the value the game already gives it: C below 5, B up to 6.5, A above. */
@@ -208,6 +218,14 @@ export function settle(world, meetingId, { order, hash = null, now }) {
     row.starts += 1;
     if (index === 0) row.wins += 1;
     if (index < PURSE_SPLIT.length) { row.places += 1; row.earned += prizes[index]?.amount ?? 0; }
+    if (index !== 0) return;
+    // the winner: its trophies, and a win for the haras it is stabled in
+    const entry = mine.entries.find((e) => e.horseId === runner.horseId);
+    const base = { at: now, horseId: runner.horseId, horseName: runner.name, userId: runner.userId, ...(entry?.ownerId && entry.ownerId !== runner.userId ? { ownerId: entry.ownerId } : {}), meetingId };
+    if (row.wins === 1) award(next, { kind: "firstWin", ...base });
+    if (row.wins === 5) award(next, { kind: "fiveWins", ...base });
+    if (row.wins === 1 && (next.registry ?? {})[runner.horseId]?.how === "born") award(next, { kind: "homebred", ...base });
+    if (entry?.harasId) { const wins = (next.league.harasWins ??= {}); wins[entry.harasId] = (wins[entry.harasId] ?? 0) + 1; }
   });
   mine.state = "run";
   mine.result = { at: now, hash, fees, purse, subsidy, burned, order: order.map((runner, index) => ({ place: index + 1, horseId: runner.horseId, name: runner.name, house: !runner.userId, userId: runner.userId ?? null, prize: prizes[index]?.amount ?? 0, ...(prizes[index]?.rider !== undefined ? { rider: prizes[index].rider } : {}) })) };
@@ -253,6 +271,8 @@ export function closeMonth(world, now) {
     const paid = monthShares(next.league.points[season.month], pool);
     for (const row of paid) move(next, "rewards", row.userId, row.amount, "emission", "monthPrize");
     const emitted = paid.reduce((n, row) => n + row.amount, 0);
+    // the first three of the table keep the month's trophy, whether or not there was a pool to share
+    ["monthChampion", "monthSecond", "monthThird"].forEach((kind, place) => { if (paid[place]) award(next, { kind, at: now, userId: paid[place].userId, month: season.month, points: paid[place].points }); });
     next.league.closed = { ...(next.league.closed ?? {}), [season.month]: { at: now, burned, pool: emitted, cap: MONTH_CAP, paid } };
     for (const old of Object.keys(next.league.closed).sort().slice(0, -KEEP_MONTHS)) delete next.league.closed[old];
     for (const old of Object.keys(next.league.points).sort().slice(0, -KEEP_MONTHS)) delete next.league.points[old];
@@ -262,6 +282,22 @@ export function closeMonth(world, now) {
   next.league.season = { month, burnedAtStart: burnedNow };
   return next;
 }
+
+/** Trophies as one player may see them: her own, and the latest of everybody by stable name. */
+export function trophyView(world, userId, { nameOf = () => null } = {}) {
+  const all = league(world).trophies ?? [];
+  const told = (t) => ({ kind: t.kind, at: t.at, horse: t.horseName ?? null, month: t.month ?? null, points: t.points ?? null, stable: nameOf(t.userId) ?? "—", mine: t.userId === userId, owned: t.ownerId === userId, leased: Boolean(t.ownerId) });
+  const count = {};
+  for (const t of all) if (t.horseId) count[t.horseId] = (count[t.horseId] ?? 0) + 1;
+  return {
+    mine: all.filter((t) => t.userId === userId || t.ownerId === userId).slice(-30).reverse().map(told),
+    hall: all.slice(-10).reverse().map(told),
+    // how many each of this player's registered horses holds
+    horses: Object.fromEntries(world.stalls.filter((s) => s.userId === userId && count[s.horseId]).map((s) => [s.horseId, count[s.horseId]])),
+  };
+}
+/** How many trophies a horse holds (told of any horse shown to a player). */
+export const trophiesOf = (world, horseId) => (league(world).trophies ?? []).filter((t) => t.horseId === horseId).length;
 
 /** What one player sees of the league. `nameOf(userId)` gives a stable's public name. */
 export function leagueView(world, userId, { now, nameOf = () => null } = {}) {
@@ -299,6 +335,7 @@ export function leagueView(world, userId, { now, nameOf = () => null } = {}) {
     prize: { burned, pool, cap: MONTH_CAP, ratio: MONTH_BURN_RATIO, places: MONTH_PLACES, endsAt: Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1) },
     last: last ? { month: lastMonth, burned: last.burned, pool: last.pool, paid: last.paid.map((row) => ({ stable: nameOf(row.userId) ?? "—", points: row.points, amount: row.amount, mine: row.userId === userId })) } : null,
     table: table.slice(0, 20),
+    trophies: trophyView(world, userId, { nameOf }),
     record: Object.fromEntries(world.stalls.filter((s) => s.userId === userId).map((s) => [s.horseId, l.record[s.horseId] ?? { starts: 0, wins: 0, places: 0, earned: 0 }])),
   };
 }
