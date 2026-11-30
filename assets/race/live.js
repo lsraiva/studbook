@@ -14,24 +14,24 @@ import { appearanceFor } from "../phenotype.js";
 import { runRace, ENGINE_VERSION, RACE_PARAMS } from "./causal.js";
 import { raceSetup, COURSE_FOR, cleanInputs } from "./official.js";
 
-/** The meeting at the post, ready to be run again and again as orders arrive. Null if none. */
-export function prepareLive(state) {
-  const post = postOf(state);
-  if (!post) return null;
-  const field = liveField(state);
-  if (field.map((entry) => `${entry.horse.id}:${entry.tactic}`).sort().join("|") !== post.field) return null;
-  const condition = COURSE_FOR[state.condition] ? state.condition : "classic";
+/**
+ * A field ready to be run live: `field` is [{ horse, stableId, stableName, tactic }], from one
+ * room (a room's own meeting) or from many (the official league). `stableId` is whatever tells
+ * the viewers apart: a stable id in a room, an account in the league.
+ */
+export function prepareField({ condition, seed, field, season = null, meeting = null }) {
+  const course = COURSE_FOR[condition] ? condition : "classic";
   const runners = field.map((entry) => ({ id: entry.horse.id, traits: traitsOf(entry.horse.genome), tactic: entry.tactic }));
-  const { keyOf } = raceSetup({ runners, condition, seed: post.seed });
+  const { keyOf } = raceSetup({ runners, condition: course, seed });
   const cards = field
-    .map(({ horse, stable, tactic }) => {
+    .map(({ horse, stableId, stableName, tactic }) => {
       const look = appearanceFor(horse);
       return {
         key: keyOf.get(horse.id),
         horseId: horse.id,
-        stableId: stable.id,
+        stableId,
         name: horse.name,
-        stable: stable.name,
+        stable: stableName,
         tactic,
         coat: look.bodyColor,
         mane: look.maneColor,
@@ -40,7 +40,22 @@ export function prepareLive(state) {
     })
     .sort((a, b) => Number(a.key.slice(1)) - Number(b.key.slice(1)))
     .map((card, index) => ({ ...card, number: index + 1 }));
-  return { condition, label: CONDITION_LABELS[condition] ?? condition, seed: post.seed, runners, cards, season: post.season, meeting: post.meeting };
+  return { condition: course, label: CONDITION_LABELS[course] ?? course, seed, runners, cards, season, meeting };
+}
+
+/** The meeting at the post, ready to be run again and again as orders arrive. Null if none. */
+export function prepareLive(state) {
+  const post = postOf(state);
+  if (!post) return null;
+  const field = liveField(state);
+  if (field.map((entry) => `${entry.horse.id}:${entry.tactic}`).sort().join("|") !== post.field) return null;
+  return prepareField({
+    condition: state.condition,
+    seed: post.seed,
+    field: field.map(({ horse, stable, tactic }) => ({ horse, stableId: stable.id, stableName: stable.name, tactic })),
+    season: post.season,
+    meeting: post.meeting,
+  });
 }
 
 /**

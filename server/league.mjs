@@ -99,6 +99,18 @@ export function withdraw(world, { userId, meetingId, now }) {
   return next;
 }
 
+/** A horse that cannot run after all (it is gone, its stall lapsed): out, with its fee back. */
+export function scratch(world, meetingId, userId) {
+  const meeting = meetingOfId(world, meetingId);
+  const entry = meeting.entries.find((e) => e.userId === userId);
+  if (!entry || meeting.state === "run" || meeting.state === "void") return world;
+  const next = structuredClone(world);
+  move(next, "stakes", userId, entry.paid, "entry");
+  const mine = meetingOfId(next, meetingId);
+  mine.entries = mine.entries.filter((e) => e.userId !== userId);
+  return next;
+}
+
 /** Entries are closed: the meeting goes to post, or is called off if nobody entered. */
 export function post(world, meetingId) {
   const meeting = meetingOfId(world, meetingId);

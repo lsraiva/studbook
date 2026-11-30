@@ -133,5 +133,93 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
   ok("only the last meetings are kept on the record", long.league.meetings.filter((x) => x.state === "void").length <= League.KEEP_RUN + 1, String(long.league.meetings.length));
 }
 
+/* ---------------------------------------------------------------- the server */
+{
+  const { spawn } = await import("node:child_process");
+  const { mkdtemp, rm, readFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const dataDir = await mkdtemp(join(tmpdir(), "studbook-league-"));
+  const port = 9900 + Math.floor(Math.random() * 90);
+  const base = `http://127.0.0.1:${port}`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const api = async (path, { method = "GET", token, body } = {}) => {
+    const res = await fetch(`${base}${path}`, { method, headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, json: await res.json().catch(() => ({})) };
+  };
+  const child = spawn(process.execPath, [join(root, "server/index.mjs")], {
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, SOLO_SECONDS: "3600", DEV_MAIL: "1", ACTION_LIMIT: "600", STUDBOOK_WORLD: "test", LEAGUE_EVERY_MS: "8000", LEAGUE_CLOSE_MS: "2500", LIVE_SPEED: "30", LIVE_AHEAD_MS: "400" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stderr.on("data", (d) => process.stderr.write(d));
+  try {
+    for (let i = 0; i < 80; i += 1) { try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* not up yet */ } await sleep(100); }
+    const newPlayer = async (email) => {
+      const reg = await api("/api/register", { method: "POST", body: { email, password: "correct horse battery" } });
+      const token = reg.json.token;
+      const horse = reg.json.state.view.horses.find((h) => !h.retired && h.age >= 2);
+      await api("/api/world/grant", { method: "POST", token, body: {} });
+      await api("/api/world/register", { method: "POST", token, body: { horseId: horse.id, harasId: "casa" } });
+      return { token, horse };
+    };
+    const ana = await newPlayer("liga-a@studbook.test");
+    const bia = await newPlayer("liga-b@studbook.test");
+    let w = (await api("/api/world", { token: ana.token })).json.world;
+    for (let i = 0; i < 20 && !w.league?.upcoming.length; i += 1) { await sleep(500); w = (await api("/api/world", { token: ana.token })).json.world; }
+    ok("server: the league has a card", w.league.upcoming.length >= 3 && w.league.fee === League.ENTRY_FEE, JSON.stringify(w.league?.upcoming.map((m) => m.class)));
+    const mine = w.league.classes[ana.horse.id];
+    ok("server: a player is told the class of each of her horses", League.CLASSES.includes(mine));
+    const wrong = w.league.upcoming.find((m) => m.class !== mine);
+    ok("server: a horse cannot enter a meeting of another class", (await api("/api/world/league/enter", { method: "POST", token: ana.token, body: { meetingId: wrong.id, horseId: ana.horse.id } })).status === 409);
+    ok("server: nobody enters a horse that is not theirs", (await api("/api/world/league/enter", { method: "POST", token: ana.token, body: { meetingId: wrong.id, horseId: bia.horse.id } })).status === 400);
+    // the next meeting of the right class with time left to enter
+    let target = null;
+    for (let i = 0; i < 60 && !target; i += 1) {
+      w = (await api("/api/world", { token: ana.token })).json.world;
+      target = w.league.upcoming.find((m) => m.class === mine && m.state === "open" && m.closesAt - Date.now() > 1500);
+      if (!target) await sleep(500);
+    }
+    const before = w.balance;
+    const entered = await api("/api/world/league/enter", { method: "POST", token: ana.token, body: { meetingId: target.id, horseId: ana.horse.id } });
+    ok("server: ana enters, and the fee is held", entered.status === 200 && entered.json.world.balance === before - League.ENTRY_FEE && entered.json.world.league.upcoming.find((m) => m.id === target.id).mine === ana.horse.id, JSON.stringify(entered.json.error ?? ""));
+    const biaClass = (await api("/api/world", { token: bia.token })).json.world.league.classes[bia.horse.id];
+    if (biaClass === mine) await api("/api/world/league/enter", { method: "POST", token: bia.token, body: { meetingId: target.id, horseId: bia.horse.id } });
+    let live = (await api(`/api/league/live?meeting=${target.id}`, { token: ana.token })).json;
+    ok("server: before the post the player waits", live.phase === "waiting" && live.mine === true && live.closesIn > 0, live.phase);
+    for (let i = 0; i < 80 && live.phase === "waiting"; i += 1) { await sleep(200); live = (await api(`/api/league/live?meeting=${target.id}`, { token: ana.token })).json; }
+    ok("server: the meeting goes to post with a full field", ["countdown", "running"].includes(live.phase) && live.race.runners.length === League.FIELD && live.race.runners.filter((r) => r.mine).length === 1, `${live.phase}, ${live.race?.runners.length} runners`);
+    ok("server: the race is told in windows, and no account or seed is in it", live.race.complete === false && !("hash" in live.race) && !/liga-|seed|stableId/.test(JSON.stringify(live)));
+    for (let i = 0; i < 60 && live.phase !== "running"; i += 1) { await sleep(100); live = (await api(`/api/league/live?meeting=${target.id}`, { token: ana.token })).json; }
+    const tick = Math.floor(live.elapsed * live.race.tickHz) + 6 * live.race.tickHz;
+    const rode = (await api("/api/league/live/order", { method: "POST", token: ana.token, body: { meeting: target.id, inputs: [{ tick, order: "push" }] } })).json;
+    ok("server: the entrant rides her horse in the league race", rode.race.rev > live.race.rev && rode.race.ride?.receipts.some((r) => r.order === "push"), JSON.stringify(rode.race.ride?.receipts));
+    const watcher = await newPlayer("liga-c@studbook.test");
+    const watched = (await api(`/api/league/live?meeting=${target.id}`, { token: watcher.token })).json;
+    ok("server: somebody with no horse in it watches, and cannot ride", watched.race.runners.every((r) => !r.mine) && (await api("/api/league/live/order", { method: "POST", token: watcher.token, body: { meeting: target.id, inputs: [{ tick: tick + 40, order: "hold" }] } })).status === 400);
+    let done = rode;
+    for (let i = 0; i < 100 && done.phase !== "finished"; i += 1) { await sleep(250); done = (await api(`/api/league/live?meeting=${target.id}`, { token: ana.token })).json; }
+    ok("server: the race finishes", done.phase === "finished" && done.race.complete === true && done.race.placings.length >= 2, done.phase);
+    w = (await api("/api/world", { token: ana.token })).json.world;
+    const result = w.league.results.find((m) => m.id === target.id);
+    ok("server: the meeting is settled from that race", Boolean(result) && result.result.order.length === League.FIELD && result.result.purse > 0, JSON.stringify(result?.result?.order.map((r) => r.prize)));
+    const place = result.result.order.find((r) => r.mine);
+    ok("server: the balance is the fee out and the prize in", w.balance === before - League.ENTRY_FEE + place.prize, `${before} - 50 + ${place.prize} = ${w.balance}`);
+    ok("server: her horse has a league record", w.league.record[ana.horse.id].starts === 1);
+    ok("server: the runners of the house are named as such", result.result.order.some((r) => r.house && r.stable === "a casa"));
+    const metrics = (await api("/api/metrics")).json.world;
+    ok("server: the token still adds up, and racing minted nothing", metrics.audit === true && metrics.minted === 3 * World.FAUCET, JSON.stringify(metrics));
+    const disk = JSON.parse(await readFile(join(dataDir, "world.json"), "utf8"));
+    ok("server: nothing is left held in stakes without a meeting to answer for it", (disk.balances.stakes ?? 0) === disk.league.meetings.filter((m) => m.state === "open" || m.state === "posted").reduce((n, m) => n + m.entries.reduce((k, e) => k + e.paid, 0), 0));
+  } catch (error) {
+    ok("server: the league flow ran without an exception", false, error.stack ?? String(error));
+  } finally {
+    child.kill("SIGKILL");
+    await sleep(250);
+    await rm(dataDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 console.log(bad ? `\n${bad} league case(s) failed.` : "\nleague cases passed.");
 process.exit(bad ? 1 : 0);
