@@ -112,6 +112,12 @@ test.describe('online, with the world switched on', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(390);
+    // and on a narrower phone, whatever the fonts: no control of the panel is wider than the panel
+    await page.setViewportSize({ width: 340, height: 800 });
+    for (const control of await panel.locator('select, input, button, .world-haras').all()) {
+      const b = await control.boundingBox();
+      if (b) expect(b.x + b.width).toBeLessThanOrEqual(340);
+    }
     if (shots) await panel.screenshot({ path: `${shots}/world-phone.png` });
   });
 });
