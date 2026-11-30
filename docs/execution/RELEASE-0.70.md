@@ -2,7 +2,7 @@
 
 State: **in review**, not deployed.
 
-Second release of stage 2 of `docs/MONETIZATION-PLAN.md`. With 0.69 a horse could be registered and stabled; now it has somewhere to run. Part of the world, so it exists only on a server started with `STUDBOOK_WORLD=test`.
+Second release of stage 2 of `docs/MONETIZATION-PLAN.md`. **This release also switches the world on in production** (`STUDBOOK_WORLD = 'test'` in `fly.toml`), by the owner's decision of 2026-11-30: from here every player sees the league panel on the Ledger screen, with a test token. With 0.69 a horse could be registered and stabled; now it has somewhere to run. Part of the world, so it exists only on a server started with `STUDBOOK_WORLD=test`.
 
 ## The rules
 
