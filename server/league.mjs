@@ -1,0 +1,209 @@
+/**
+ * The official league (stage 2 of docs/MONETIZATION-PLAN.md): meetings every player shares.
+ *
+ * A meeting is one race, at a set time, for one class of horse over one of the seven courses.
+ * A player enters a registered horse that has a paid stall, for an entry fee in the test token.
+ * The fees are held until the race is run, then:
+ *
+ *   80% make the purse · 10% are burned · 10% go to the treasury
+ *
+ * and the prize pool adds a subsidy to the purse (a small share of what it holds, capped), which
+ * is how the 5% of every rent and the 20% of every haras sold come back to the players. The purse
+ * pays the first four home 50 / 25 / 15 / 10. The field is filled up with the house's horses; what
+ * a house horse wins goes back to the prize pool. Placings also score points for the month's
+ * league table.
+ *
+ * So what a player wins in a meeting was paid in by players (their fees, their rents, their
+ * haras), not printed. That is the whole design.
+ *
+ * Pure, like world.mjs: no clock, no disk, no randomness. The race itself is run by the server
+ * with the game's own engine; this module is told the finishing order.
+ */
+import { move, refuse } from "./world.mjs";
+
+export const ENTRY_FEE = 50;
+export const FEE_SPLIT = Object.freeze({ purse: 0.8, burned: 0.1, treasury: 0.1 });
+export const PURSE_SPLIT = Object.freeze([0.5, 0.25, 0.15, 0.1]);
+export const SUBSIDY_SHARE = 0.05;  // of what the prize pool holds
+export const SUBSIDY_CAP = 200;
+export const POINTS = Object.freeze([10, 6, 4, 2]);
+export const FIELD = 8;             // runners in a meeting, the house filling what players leave
+export const MAX_HUMANS = 8;
+export const CLASSES = Object.freeze(["C", "B", "A"]);
+export const GOINGS = Object.freeze(["sprint", "mile", "classic", "flying", "yielding", "staying", "heavy"]);
+export const KEEP_RUN = 24;         // settled meetings kept for the record
+const HOUR = 3_600_000;
+
+/** A horse's class, from the value the game already gives it: C below 5, B up to 6.5, A above. */
+export function classOf(value) {
+  const v = Number(value) || 0;
+  return v >= 6.5 ? "A" : v >= 5 ? "B" : "C";
+}
+export const classRange = (name) => ({ C: [0, 5], B: [5, 6.5], A: [6.5, 99] }[name]);
+
+/** The meeting of a time slot: which class, which course, when entries close and when it is off. */
+export function meetingOf(slot, { every, closeBefore }) {
+  return { id: `L${slot}`, slot, class: CLASSES[slot % CLASSES.length], going: GOINGS[slot % GOINGS.length], startsAt: slot * every, closesAt: slot * every - closeBefore };
+}
+const league = (world) => world.league ?? { meetings: [], points: {}, record: {} };
+const monthOf = (ms) => new Date(ms).toISOString().slice(0, 7);
+
+/** Keep the next `ahead` meetings on the card. Returns the same world if nothing is missing. */
+export function ensureMeetings(world, now, { every = HOUR / 4, closeBefore = 60_000, ahead = 4 } = {}) {
+  const have = new Set(league(world).meetings.map((m) => m.id));
+  const first = Math.floor(now / every) + 1;
+  const missing = [];
+  for (let slot = first; slot < first + ahead; slot += 1) {
+    const meeting = meetingOf(slot, { every, closeBefore });
+    if (!have.has(meeting.id) && meeting.closesAt > now) missing.push({ ...meeting, state: "open", entries: [] });
+  }
+  if (!missing.length && world.league) return world;
+  const next = structuredClone(world);
+  next.league = league(next);
+  next.league.meetings = [...next.league.meetings, ...missing].sort((a, b) => a.startsAt - b.startsAt);
+  // the record keeps the last KEEP_RUN meetings that were run or called off
+  const done = next.league.meetings.filter((m) => m.state === "run" || m.state === "void");
+  const drop = new Set(done.slice(0, Math.max(0, done.length - KEEP_RUN)).map((m) => m.id));
+  next.league.meetings = next.league.meetings.filter((m) => !drop.has(m.id));
+  return next;
+}
+
+const meetingOfId = (world, id) => league(world).meetings.find((m) => m.id === id) ?? refuse("no such meeting", "meeting");
+
+/** Enter a registered horse in a meeting: the fee is held until the race is run. */
+export function enter(world, { userId, horseId, value, meetingId, now }) {
+  const meeting = meetingOfId(world, meetingId);
+  if (meeting.state !== "open" || now >= meeting.closesAt) refuse("entries for that meeting are closed", "closed");
+  const stall = world.stalls.find((s) => s.horseId === horseId);
+  if (!stall || stall.userId !== userId) refuse("that horse is not registered", "registered");
+  if (stall.until <= meeting.startsAt) refuse("the horse's stall is not paid up to the day of the race", "stall");
+  if (classOf(value) !== meeting.class) refuse(`that meeting is for class ${meeting.class} horses`, "class");
+  if (meeting.entries.some((e) => e.userId === userId)) refuse("one horse per stable in a meeting", "one");
+  if (meeting.entries.length >= MAX_HUMANS) refuse("that meeting is full", "full");
+  if (league(world).meetings.some((m) => (m.state === "open" || m.state === "posted") && m.entries.some((e) => e.horseId === horseId))) refuse("that horse is already entered in a meeting", "entered");
+  const next = structuredClone(world);
+  move(next, userId, "stakes", ENTRY_FEE, "entry");
+  meetingOfId(next, meetingId).entries.push({ userId, horseId, horseName: stall.horseName, harasId: stall.harasId, paid: ENTRY_FEE });
+  return next;
+}
+
+/** Take a horse out before entries close: the fee comes back. */
+export function withdraw(world, { userId, meetingId, now }) {
+  const meeting = meetingOfId(world, meetingId);
+  if (meeting.state !== "open" || now >= meeting.closesAt) refuse("entries for that meeting are closed", "closed");
+  const entry = meeting.entries.find((e) => e.userId === userId) ?? refuse("you have no horse in that meeting", "entry");
+  const next = structuredClone(world);
+  move(next, "stakes", userId, entry.paid, "entry");
+  const mine = meetingOfId(next, meetingId);
+  mine.entries = mine.entries.filter((e) => e.userId !== userId);
+  return next;
+}
+
+/** Entries are closed: the meeting goes to post, or is called off if nobody entered. */
+export function post(world, meetingId) {
+  const meeting = meetingOfId(world, meetingId);
+  if (meeting.state !== "open") return world;
+  const next = structuredClone(world);
+  meetingOfId(next, meetingId).state = meeting.entries.length ? "posted" : "void";
+  return next;
+}
+
+/** Call a meeting off (nobody to race against, a fault): every fee comes back. */
+export function callOff(world, meetingId) {
+  const meeting = meetingOfId(world, meetingId);
+  if (meeting.state === "run" || meeting.state === "void") return world;
+  const next = structuredClone(world);
+  const mine = meetingOfId(next, meetingId);
+  for (const entry of mine.entries) move(next, "stakes", entry.userId, entry.paid, "entry");
+  mine.state = "void";
+  return next;
+}
+
+/** The subsidy the prize pool adds to a purse right now. */
+export const subsidyOf = (world) => Math.min(SUBSIDY_CAP, Math.floor((world.balances.prizes ?? 0) * SUBSIDY_SHARE));
+
+/**
+ * Settle a meeting that was run. `order` is the finishing order, first home first:
+ * [{ horseId, userId (null for a house horse), name }]. `now` dates the points.
+ */
+export function settle(world, meetingId, { order, hash = null, now }) {
+  const meeting = meetingOfId(world, meetingId);
+  if (meeting.state !== "posted") refuse("that meeting is not at the post", "state");
+  const entered = new Set(meeting.entries.map((e) => e.horseId));
+  const ran = new Set(order.filter((row) => row.userId).map((row) => row.horseId));
+  if (entered.size !== ran.size || [...entered].some((id) => !ran.has(id))) refuse("the result does not name the horses that were entered", "result");
+  const next = structuredClone(world);
+  next.league = league(next);
+  const mine = meetingOfId(next, meetingId);
+  const fees = mine.entries.reduce((n, e) => n + e.paid, 0);
+  const purseFromFees = Math.floor(fees * FEE_SPLIT.purse);
+  const burned = Math.floor(fees * FEE_SPLIT.burned);
+  const treasury = fees - purseFromFees - burned;
+  const subsidy = subsidyOf(next);
+  move(next, "stakes", "burned", burned, "entry");
+  move(next, "stakes", "treasury", treasury, "entry");
+  // the purse is gathered in the prize pool, then paid out of it
+  move(next, "stakes", "prizes", purseFromFees, "entry", "purse");
+  const purse = purseFromFees + subsidy;
+  const prizes = [];
+  let paid = 0;
+  const month = monthOf(now);
+  PURSE_SPLIT.forEach((share, place) => {
+    const runner = order[place];
+    if (!runner) return;
+    const amount = place === 0 ? 0 : Math.floor(purse * share); // the winner takes what rounding leaves
+    prizes.push({ place: place + 1, horseId: runner.horseId, userId: runner.userId ?? null, name: runner.name, amount });
+    if (place > 0) paid += amount;
+  });
+  if (prizes.length) prizes[0].amount = purse - paid;
+  for (const prize of prizes) {
+    // a house horse's prize never leaves the pool
+    if (prize.userId) move(next, "prizes", prize.userId, prize.amount, "purse", "prize");
+    if (prize.userId) {
+      const table = (next.league.points[month] ??= {});
+      table[prize.userId] = (table[prize.userId] ?? 0) + POINTS[prize.place - 1];
+    }
+  }
+  order.forEach((runner, index) => {
+    if (!runner.userId) return;
+    const row = (next.league.record[runner.horseId] ??= { starts: 0, wins: 0, places: 0, earned: 0 });
+    row.starts += 1;
+    if (index === 0) row.wins += 1;
+    if (index < PURSE_SPLIT.length) { row.places += 1; row.earned += prizes[index]?.amount ?? 0; }
+  });
+  mine.state = "run";
+  mine.result = { at: now, hash, fees, purse, subsidy, burned, order: order.map((runner, index) => ({ place: index + 1, horseId: runner.horseId, name: runner.name, house: !runner.userId, userId: runner.userId ?? null, prize: prizes[index]?.amount ?? 0 })) };
+  return next;
+}
+
+/** What one player sees of the league. `nameOf(userId)` gives a stable's public name. */
+export function leagueView(world, userId, { now, nameOf = () => null } = {}) {
+  const l = league(world);
+  const month = monthOf(now);
+  const table = Object.entries(l.points[month] ?? {}).map(([id, points]) => ({ stable: nameOf(id) ?? "—", points, mine: id === userId })).sort((a, b) => b.points - a.points);
+  const card = (m) => ({
+    id: m.id,
+    class: m.class,
+    going: m.going,
+    startsAt: m.startsAt,
+    closesAt: m.closesAt,
+    state: m.state,
+    entered: m.entries.length,
+    mine: m.entries.find((e) => e.userId === userId)?.horseId ?? null,
+    runners: m.entries.map((e) => ({ horse: e.horseName, stable: nameOf(e.userId) ?? "—", mine: e.userId === userId })),
+    result: m.result
+      ? { purse: m.result.purse, subsidy: m.result.subsidy, order: m.result.order.map(({ userId: owner, ...row }) => ({ ...row, stable: owner ? nameOf(owner) ?? "—" : "a casa", mine: owner === userId })) }
+      : null,
+  });
+  return {
+    fee: ENTRY_FEE,
+    field: FIELD,
+    purseSplit: PURSE_SPLIT,
+    subsidy: subsidyOf(world),
+    upcoming: l.meetings.filter((m) => m.state === "open" || m.state === "posted").map(card),
+    results: l.meetings.filter((m) => m.state === "run").slice(-6).reverse().map(card),
+    month,
+    table: table.slice(0, 20),
+    record: Object.fromEntries(world.stalls.filter((s) => s.userId === userId).map((s) => [s.horseId, l.record[s.horseId] ?? { starts: 0, wins: 0, places: 0, earned: 0 }])),
+  };
+}
