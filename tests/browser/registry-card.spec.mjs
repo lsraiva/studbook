@@ -58,8 +58,8 @@ test('the card shows the markings the look asks for, and only those', async ({ p
   await page.goto('/index.html');
   await page.locator('#gallery .gcard').first().waitFor();
   const result = await page.evaluate(async (wantShots) => {
-    const { drawRegistryCard } = await import('/assets/registry-card.js?v=0.68.0');
-    const { appearanceFromSpec } = await import('/assets/phenotype.js?v=0.68.0');
+    const { drawRegistryCard } = await import('/assets/registry-card.js?v=0.69.0');
+    const { appearanceFromSpec } = await import('/assets/phenotype.js?v=0.69.0');
     const horse = { id: 'h77', name: 'Trovão do Sul', lineage: 'L3', sex: 'M', age: 4, bornSeason: 2, sire: 'h1', dam: 'h2' };
     // white pixels in a region of the card
     const white = (canvas, x, y, w, h) => { const d = canvas.getContext('2d').getImageData(x, y, w, h).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 215 && d[i + 1] > 210 && d[i + 2] > 200) n += 1; return n; };

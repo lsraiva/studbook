@@ -33,6 +33,7 @@ import { createWindowLimiter, clientAddress, sameCode } from "./auth-guard.mjs";
 import { prepareExhibition, runExhibition, cleanRide } from "../assets/race/exhibition.js";
 import { prepareLive, runLive, livePace, liveWindow, cleanInputs } from "../assets/race/live.js";
 import { lookGenesOf, packLook, lookCode, isLookGenes } from "../assets/phenotype.js";
+import * as World from "./world.mjs";
 
 import {
   LOCI as LOCUS_ORDER,
@@ -109,6 +110,14 @@ async function writeJsonAtomic(path, value) {
 }
 
 async function loadAll() {
+  if (WORLD_ON) {
+    try {
+      world = JSON.parse(await readFile(worldFile, "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error; // a broken world file is not an empty world
+      world = World.freshWorld();
+    }
+  }
   try {
     for (const row of JSON.parse(await readFile(mintFile, "utf8"))) {
       keptMints.set(row.nullifier, row);
@@ -180,6 +189,47 @@ async function persistMints() {
     console.error("mints write failed:", error.message);
     throw httpError(503, "save interrupted; writes paused pending recovery", "storage");
   }
+}
+
+/**
+ * The world above the rooms (server/world.mjs): the test token, the haras, the registered horses.
+ * Off unless STUDBOOK_WORLD=test. Kept in one file; every change is written before it is
+ * acknowledged, one at a time.
+ */
+const WORLD_ON = process.env.STUDBOOK_WORLD === "test";
+const worldFile = join(dataDir, "world.json");
+let world = null;
+let worldQueue = Promise.resolve();
+/** Apply one change to the world: `change(world)` returns the next world, or throws a refusal. */
+function worldChange(change) {
+  const run = worldQueue.then(async () => {
+    if (storageFault) throw httpError(503, "storage recovery required; writes are paused", "storage");
+    let next;
+    try {
+      next = change(world);
+    } catch (error) {
+      if (error instanceof World.WorldError) throw httpError(error.code === "money" ? 400 : 409, error.message, error.code);
+      throw error;
+    }
+    if (next === world) return world;
+    const check = World.audit(next);
+    if (!check.ok) { console.error("world audit failed:", JSON.stringify(check)); throw httpError(500, "the token accounts do not add up; nothing was changed", "audit"); }
+    try {
+      await writeJsonAtomic(worldFile, next);
+    } catch (error) {
+      storageFault = true;
+      console.error("world write failed:", error.message);
+      throw httpError(503, "save interrupted; writes paused pending recovery", "storage");
+    }
+    world = next;
+    return world;
+  });
+  worldQueue = run.catch(() => {});
+  return run;
+}
+const stableNameOf = (userId) => { const room = roomOf(userId); return room ? stableOf(room.state, userId)?.name ?? null : null; };
+function requireWorld() {
+  if (!WORLD_ON || !world) throw httpError(404, "no such endpoint", "noworld");
 }
 
 const writeUsersFile = () => writeJsonAtomic(userFile, [...users.values()]);
@@ -467,6 +517,8 @@ function frame(room, userId) {
       verified: Boolean(users.get(userId)?.verified),
     },
     cloud: true,
+    // the shared world (test token, haras, league) is switched on for this server
+    world: WORLD_ON,
     stable: Boolean(stable),
     // The room owns the clock. The player only owns what they enter.
     room: {
@@ -873,6 +925,8 @@ function metrics(now = Date.now()) {
     stables: { human: humanStables, broke, guineas: Math.round(guineas) },
     // since each stable's books were opened: what the house created and destroyed for players
     economy: { ...economy, sources: Math.round(economy.sources), sinks: Math.round(economy.sinks), market: Math.round(economy.market), sinksOverSources: economy.sources > 0 ? Math.round((economy.sinks / economy.sources) * 100) / 100 : null },
+    // the test token: what the faucet gave, what was burned, where the rest is, and whether it adds up
+    world: WORLD_ON && world ? { ...World.supply(world), haras: world.haras.length, harasOwned: world.haras.filter((h) => h.owner).length, stalls: world.stalls.length, audit: World.audit(world).ok } : null,
     mints: { total: mints.size, minted: [...mints.values()].filter((m) => m.status === "minted").length, pending: [...mints.values()].filter((m) => m.status === "pending").length },
   };
 }
@@ -1247,6 +1301,41 @@ const server = createServer(async (req, res) => {
       }
       liveWaiting.set(user.id, now);
       return send(res, 200, liveAnswer(room, user.id, now));
+    }
+
+    // The world: the test token, the haras and the horses registered for the league.
+    if (path === "/api/world" && req.method === "GET") {
+      requireWorld();
+      const user = requireUser(req);
+      const room = roomOf(user.id);
+      const stable = room ? stableOf(room.state, user.id) : null;
+      // a registered horse that is no longer this player's (sold, lost) gives up its stall
+      const gone = world.stalls.filter((s) => s.userId === user.id && !(stable?.horses ?? []).includes(s.horseId)).map((s) => s.horseId);
+      if (gone.length) await worldChange((w) => World.forget(w, gone));
+      return send(res, 200, { world: World.worldView(world, user.id, { now: Date.now(), nameOf: stableNameOf }) });
+    }
+    if (path.startsWith("/api/world/") && req.method === "POST") {
+      requireWorld();
+      const user = requireUser(req);
+      rateLimit(user.id);
+      const body = await readBody(req);
+      const now = Date.now();
+      const what = path.slice("/api/world/".length);
+      if (what === "grant") await worldChange((w) => World.grant(w, user.id));
+      else if (what === "haras/buy") await worldChange((w) => World.buyHaras(w, user.id, String(body.harasId ?? "")));
+      else if (what === "haras/rent") await worldChange((w) => World.setRent(w, user.id, String(body.harasId ?? ""), Number(body.rent)));
+      else if (what === "haras/name") await worldChange((w) => World.nameHaras(w, user.id, String(body.harasId ?? ""), body.name));
+      else if (what === "register") {
+        const room = roomOf(user.id);
+        const stable = room ? stableOf(room.state, user.id) : null;
+        const horse = stable?.horses.includes(String(body.horseId)) ? horseById(room.state, String(body.horseId)) : null;
+        if (!horse) throw httpError(400, "that is not your horse", "owner");
+        if (horse.retired) throw httpError(400, "a retired horse cannot be registered for the league", "retired");
+        await worldChange((w) => World.registerHorse(w, { userId: user.id, horseId: horse.id, horseName: horse.name, harasId: String(body.harasId ?? ""), now }));
+      } else if (what === "renew") await worldChange((w) => World.renewStall(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
+      else if (what === "move") await worldChange((w) => World.moveStall(w, { userId: user.id, horseId: String(body.horseId ?? ""), harasId: String(body.harasId ?? ""), now }));
+      else throw httpError(404, "no such endpoint", "noworld");
+      return send(res, 200, { world: World.worldView(world, user.id, { now: Date.now(), nameOf: stableNameOf }) });
     }
 
     if (path === "/api/room" && req.method === "GET") {

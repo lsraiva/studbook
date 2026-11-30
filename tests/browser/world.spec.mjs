@@ -1,0 +1,135 @@
+import { test, expect } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** The official league's world on the Ledger screen: test token, haras, registered horses. */
+const shots = process.env.STUDBOOK_SHOTS;
+
+test('offline there is no league panel', async ({ page }) => {
+  await page.goto('/index.html#ledger');
+  await expect(page.locator('#statement')).toBeVisible({ timeout: 20000 });
+  await expect(page.locator('#world-panel')).toBeHidden();
+});
+
+test.describe('online, with the world switched on', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const port = 9600 + Math.floor(Math.random() * 300);
+  const base = `http://127.0.0.1:${port}`;
+  let child, dataDir;
+  const post = (path, token, body) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body ?? {}) }).then((r) => r.json());
+  test.beforeAll(async () => {
+    dataDir = await mkdtemp(join(tmpdir(), 'studbook-world-ui-'));
+    child = spawn(process.execPath, [join(root, 'server/index.mjs')], {
+      env: { ...process.env, PORT: String(port), DATA_DIR: dataDir, SOLO_SECONDS: '3600', STUDBOOK_WORLD: 'test', DEV_MAIL: '1', ACTION_LIMIT: '400' },
+      stdio: 'ignore',
+    });
+    for (let i = 0; i < 100; i += 1) {
+      try { if ((await fetch(`${base}/api/health`)).ok) return; } catch { /* not up yet */ }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('server did not start');
+  });
+  test.afterAll(async () => {
+    child?.kill('SIGKILL');
+    await new Promise((r) => setTimeout(r, 200));
+    await rm(dataDir, { recursive: true, force: true }).catch(() => {});
+  });
+
+  test('draw test tokens, buy a haras, set its rent, and be paid by a tenant', async ({ page }) => {
+    test.setTimeout(120000);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const ana = await post('/api/register', null, { email: 'dona@studbook.test', password: 'correct horse battery' });
+    await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, ana.token);
+    await page.goto(`${base}/play#ledger`);
+    const panel = page.locator('#world-panel');
+    await expect(panel).toBeVisible({ timeout: 20000 });
+    await expect(panel.locator('.world-test')).toHaveText('teste');
+    await expect(panel.locator('#world-balance')).toHaveText('0 $STUD');
+    await expect(panel.locator('.world-note').first()).toContainText('não tem valor');
+    // the faucet
+    await panel.locator('#world-grant').click();
+    await expect(panel.locator('#world-balance')).toHaveText('5,000 $STUD');
+    await expect(panel.locator('#world-grant')).toHaveCount(0);
+    // thirteen haras: the house's and twelve for sale
+    await expect(panel.locator('.world-haras')).toHaveCount(13);
+    await expect(panel.locator('.world-haras.house')).toContainText('200 $STUD');
+    // buy the first one for sale
+    await panel.locator('[data-world-buy="h001"]').click();
+    await expect(panel.locator('#world-balance')).toHaveText('2,000 $STUD');
+    const mine = panel.locator('.world-haras.mine');
+    await expect(mine).toHaveCount(1);
+    await expect(mine).toContainText('Nenhuma baia ocupada');
+    // the owner's price and name
+    await mine.locator('input[name="rent"]').fill('50');
+    await mine.locator('input[name="name"]').fill('Haras do Vale');
+    await mine.locator('button[type="submit"]').click();
+    await expect(panel.locator('.world-haras.mine h4')).toHaveText('Haras do Vale');
+    await expect(panel.locator('.world-haras.mine .world-rent')).toContainText('50 $STUD');
+    // a price outside the band is refused, in Portuguese, and nothing changes
+    await panel.locator('.world-haras.mine input[name="rent"]').fill('5');
+    await panel.locator('.world-haras.mine button[type="submit"]').click();
+    await expect(page.locator('#toasts .toast').last()).toContainText('entre 20 e 200');
+    await expect(panel.locator('.world-haras.mine .world-rent')).toContainText('50 $STUD');
+
+    // another player registers a horse in this haras
+    const bia = await post('/api/register', null, { email: 'inquilina@studbook.test', password: 'correct horse battery' });
+    await post('/api/world/grant', bia.token);
+    const horse = bia.state.view.horses.find((h) => !h.retired);
+    const reg = await post('/api/world/register', bia.token, { horseId: horse.id, harasId: 'h001' });
+    expect(reg.world.registered.length).toBe(1);
+    await page.reload();
+    await expect(panel.locator('.world-haras.mine .world-tenants li')).toHaveCount(1, { timeout: 20000 });
+    await expect(panel.locator('.world-haras.mine')).toContainText('5 de 6 baias livres');
+    await expect(panel.locator('#world-balance')).toHaveText('2,036 $STUD'); // 70% of 50, and the token the split leaves over
+    await expect(panel).toContainText('Aluguel recebido até agora: 36 $STUD');
+    // the tenant is named by her stable, never by her account
+    expect(await panel.innerText()).not.toContain('inquilina@');
+
+    // the owner registers her own horse through the form
+    await panel.locator('#world-register select[name="haras"]').selectOption('h001');
+    await panel.locator('#world-register button[type="submit"]').click();
+    await expect(panel.locator('table[aria-label="Cavalos registrados"] tbody tr')).toHaveCount(1);
+    await expect(panel.locator('table[aria-label="Cavalos registrados"]')).toContainText('Haras do Vale');
+    await expect(panel.locator('#world-balance')).toHaveText('1,922 $STUD'); // 100 burned, and the 14 of the rent that is not hers (7 + 5 + 2)
+    if (shots) await page.screenshot({ path: `${shots}/world.png`, fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
+  test('the league panel fits a phone', async ({ page }) => {
+    test.setTimeout(60000);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const reg = await post('/api/register', null, { email: 'celular@studbook.test', password: 'correct horse battery' });
+    await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, reg.token);
+    await page.goto(`${base}/play#ledger`);
+    const panel = page.locator('#world-panel');
+    await expect(panel.locator('.world-haras').first()).toBeVisible({ timeout: 20000 });
+    const box = await panel.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    // measured once the fonts are in, and naming what sticks out if anything does
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(400);
+    const wide = await page.evaluate(() => {
+      const out = [];
+      for (const node of document.querySelectorAll('body *')) {
+        if (node.closest('#tabs')) continue; // the tab bar scrolls sideways by design
+        const r = node.getBoundingClientRect();
+        if (r.width && r.right > 391 && getComputedStyle(node).position !== 'fixed') out.push(`${node.tagName.toLowerCase()}${node.id ? '#' + node.id : ''}.${String(node.className).split(' ')[0]} right=${Math.round(r.right)} text=${(node.textContent || '').trim().slice(0, 30)}`);
+      }
+      return { width: document.documentElement.scrollWidth, out: out.slice(0, 8) };
+    });
+    expect(wide.out, `page is ${wide.width} px wide`).toEqual([]);
+    expect(wide.width).toBeLessThanOrEqual(390);
+    // and on a narrower phone, whatever the fonts: no control of the panel is wider than the panel
+    await page.setViewportSize({ width: 340, height: 800 });
+    for (const control of await panel.locator('select, input, button, .world-haras').all()) {
+      const b = await control.boundingBox();
+      if (b) expect(b.x + b.width).toBeLessThanOrEqual(340);
+    }
+    if (shots) await panel.screenshot({ path: `${shots}/world-phone.png` });
+  });
+});
