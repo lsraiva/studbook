@@ -11,6 +11,18 @@ jobs:
       - run: npm test
       - run: npm run contracts
       - run: node --check assets/engine.js && node --check assets/ui.js && node --check assets/net.js && node --check server/index.mjs && node --check server/public-files.mjs
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: "npm" }
+      - run: npm ci
+      - uses: foundry-rs/foundry-toolchain@v1
+        with: { version: stable }
+      # forge-std is the test library only; it is fetched for the run and never committed or deployed
+      - run: git clone --depth 1 --branch v1.9.4 https://github.com/foundry-rs/forge-std lib/forge-std
+      - run: forge test -vv
   browser:
     runs-on: ubuntu-latest
     steps:

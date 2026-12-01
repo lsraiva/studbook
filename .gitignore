@@ -7,3 +7,7 @@ node_modules/
 server/data/
 test-results/
 playwright-report/
+# Foundry
+out/
+cache/
+lib/forge-std/

@@ -1,0 +1,18 @@
+# Foundry runs the contract tests (contracts/*.t.sol). The deployable build is still checked by
+# tools/compile-contracts.mjs with solc-js; both use solc 0.8.24 with the optimizer at 200 runs.
+[profile.default]
+src = "contracts"
+test = "contracts"
+out = "out"
+cache_path = "cache"
+libs = ["node_modules", "lib"]
+solc_version = "0.8.24"
+optimizer = true
+optimizer_runs = 200
+remappings = [
+  "@openzeppelin/=node_modules/@openzeppelin/",
+  "forge-std/=lib/forge-std/src/",
+]
+
+[fuzz]
+runs = 256

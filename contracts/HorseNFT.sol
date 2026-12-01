@@ -17,6 +17,7 @@ contract HorseNFT is ERC721, IERC2981 {
     address public immutable server;
     uint256 public nextId = 1;
     uint256 public lastNonce;
+    string private baseURI_;
 
     /// @dev nullifier -> consumed. A covering can only ever produce one horse.
     mapping(bytes32 => bool) public spent;
@@ -26,13 +27,14 @@ contract HorseNFT is ERC721, IERC2981 {
     mapping(uint256 => bool) public burned;
 
     event HorseMinted(uint256 indexed tokenId, address indexed to, bytes32 nullifier, address creator, uint256 core);
+    event BaseURI(string uri);
     event HorseBurned(uint256 indexed tokenId, address indexed owner, uint256 appraisal);
 
     error AlreadySpent();
     error NotServer();
     error StaleNonce();
 
-    constructor(address server_) ERC721("Studbook Horse", "STUD") {
+    constructor(address server_) ERC721("Studbook Horse", "SBHORSE") {
         require(server_ != address(0), "server required");
         server = server_;
     }
@@ -81,6 +83,17 @@ contract HorseNFT is ERC721, IERC2981 {
         burned[tokenId] = true; // coreOf and creatorOf are deliberately kept
         _burn(tokenId);
         emit HorseBurned(tokenId, owner, appraisal);
+    }
+
+    /// @notice Where the metadata lives: `tokenURI(id)` is this followed by the id. The document
+    ///         there is built by the game from `coreOf` (the official card is its image).
+    function setBaseURI(string calldata uri) external onlyServer {
+        baseURI_ = uri;
+        emit BaseURI(uri);
+    }
+
+    function _baseURI() internal view override returns (string memory) {
+        return baseURI_;
     }
 
     /// @notice Phenotype is derived off-chain; the contract only answers what the animal is.
