@@ -329,6 +329,53 @@ Caso base, 1.000 jogadores:
 
 A venda de gênese rende à empresa US$ 82 mil (80% de US$ 102 mil) uma vez; o royalty de 5% custa US$ 7 mil por ano com 1.000 jogadores e cresce com a base. É trocar receita recorrente por um ativo que se vende.
 
+### Mais renda, e renda que varia: comissão do haras e prêmio do criador
+
+O dono pediu que haras e gênese fossem mais lucrativos, e que o comprador de gênese visse possibilidade real de ganho. Dá para fazer isso de verdade, com dois mecanismos que existem nas corridas reais. Nenhum dos dois está construído.
+
+**Comissão do haras.** O haras fica com uma parte de cada prêmio ganho por cavalo alojado nele, como um treinador, e com uma parte das inscrições desses cavalos. Isso faz um haras render mais que outro: quem atrai bons cavalos ganha mais.
+
+| Caso | Desenho | Haras típico | Um em cada dez | O melhor | O décimo pior | Meses para se pagar |
+|---|---|---|---|---|---|---|
+| Conservador | só aluguel | 15% ao ano | 29% | 59% | 7% | 82 |
+| Conservador | + 10% dos prêmios + 2% das inscrições | 22% | 46% | 79% | 9% | 55 |
+| Base | só aluguel | 49% | 86% | 148% | 25% | 24 |
+| Base | + 10% dos prêmios + 2% das inscrições | 82% | 134% | 210% | 35% | 15 |
+| Base | + 15% dos prêmios + 3% das inscrições | 96% | 157% | 241% | 40% | 12 |
+| Otimista | só aluguel | 118% | 176% | 274% | 59% | 10 |
+| Otimista | + 10% dos prêmios + 2% das inscrições | 176% | 281% | 469% | 92% | 7 |
+
+(Esta tabela distribui os cavalos pelos haras ao acaso e não conta certificados nem cuidado na cruza, por isso o "só aluguel" do caso base dá 49% e não os 61% da tabela anterior, que supõe ocupação exata e inclui serviços.)
+
+**Prêmio do criador.** Uma parte de cada prêmio ganho por um descendente vai para os fundadores das linhagens dele. É o que dá ao gênese a chance de ganho grande: quem fundar a linhagem do campeão recebe a cada vitória dos descendentes.
+
+| Caso | Desenho | Comum típico | Comum, um em dez | Melhor comum | Lendário típico | Lendário, um em dez | Melhor lendário, por ano |
+|---|---|---|---|---|---|---|---|
+| Conservador | royalty 5% | 6% ao ano | 9% | 66% | 4% | 6% | US$ 13 |
+| Conservador | + 5% dos prêmios dos descendentes | 12% | 19% | 167% | 6% | 9% | US$ 26 |
+| Base | royalty 5% | 20% | 28% | 148% | 16% | 42% | US$ 290 |
+| Base | + 5% dos prêmios dos descendentes | 36% | 56% | 367% | 25% | 92% | US$ 728 |
+| Base | royalty 8% + 10% dos prêmios | 65% | 101% | 674% | 44% | 167% | US$ 1.340 |
+| Otimista | royalty 5% | 48% | 65% | 403% | 37% | 91% | US$ 1.710 |
+| Otimista | + 5% dos prêmios dos descendentes | 84% | 128% | 1.008% | 56% | 196% | US$ 4.386 |
+
+### Quem paga por isso
+
+Não existe renda nova sem alguém pagando. A comissão e o prêmio do criador saem do prêmio de quem ganha a corrida; a parte das inscrições e o royalty saem da empresa.
+
+| Caso | Sem as duas taxas | Com 10% de comissão e 5% de prêmio do criador | Com 15% e 10% |
+|---|---|---|---|
+| Conservador: jogador médio por mês | −US$ 3,12 · 20% no positivo | −US$ 3,87 · 13% | −US$ 4,32 · 8% |
+| Base | −US$ 5,22 · 20% | −US$ 6,93 · 11% | −US$ 8,02 · 6% |
+| Otimista | −US$ 8,94 · 20% | −US$ 12,53 · 12% | −US$ 14,90 · 7% |
+| De cada 100 gastos, voltam ao jogador (base) | 74 | 65 | 60 |
+
+E a empresa abre mão de 11 a 12% da receita recorrente com os 2% das inscrições, mais os 22% do royalty.
+
+**O limite está nesta tabela, não nas anteriores.** Cada ponto a mais para o investidor é um ponto a menos para o jogador, e o jogador é quem paga o aluguel, as inscrições e, no fim, o investidor. No desenho mais agressivo, só 6 em cada 100 jogadores terminam o mês no positivo e voltam 60 de cada 100 gastos. Um jogo assim perde jogadores, e com eles a ocupação que sustenta todos os números de cima. O retorno alto no papel se desfaz na prática.
+
+Minha leitura: **10% de comissão e 5% de prêmio do criador** é o ponto em que o investidor ganha bem mais (haras típico de 49% para 82% ao ano, comum típico de 20% para 36%) e o jogador ainda recebe de volta 65 de cada 100. Acima disso o risco passa a ser a própria base.
+
 ### O que continua sendo premissa
 
 - **A fração de cavalos da Liga que descende de gênese** (50, 80 e 95% nos três casos) é o número menos conhecido. Se os jogadores preferirem registrar cavalos do jogo gratuito sem sangue gênese, o fundo encolhe na mesma proporção. Nada no desenho obriga a usar gênese; o royalty só paga quando os criadores escolhem essas linhas.
@@ -340,6 +387,7 @@ A venda de gênese rende à empresa US$ 82 mil (80% de US$ 102 mil) uma vez; o r
 - Mostrar os três casos, com as premissas de cada um na mesma página.
 - Mostrar a mediana, não a média nem o melhor caso.
 - Publicar as duas regras de venda (haras por ocupação, gênese por cavalos registrados) como compromisso, porque são elas que sustentam o caso conservador.
+- Para mostrar a possibilidade de ganho alto, usar "um em cada dez" e "o melhor" ao lado do típico, com esses nomes. É verdadeiro e é o que o comprador quer ver; esconder o típico é o que não pode.
 - Não escrever "rende X% ao ano" sem "se" na frente. O retorno é do aluguel e do royalty pagos por jogadores que ainda precisam chegar.
 
 ---

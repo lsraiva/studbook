@@ -70,6 +70,8 @@ export function month(input = {}) {
   const skill = Array.from({ length: p.players }, () => Math.exp(normal(rand) * p.skillSd));
   const net = new Float64Array(p.players);      // what the month left each player
   const points = new Float64Array(p.players);
+  const won = new Float64Array(p.players);      // race prizes, before anything is taken from them
+  const feesOf = new Float64Array(p.players);
   const t = { fees: 0, prizes: 0, housePrizes: 0, subsidy: 0, burned: 0, treasury: 0, owners: 0, rents: 0, registrations: 0, races: 0, humans: 0, wanted: 0, turnedAway: 0, emitted: 0 };
   let pool = p.pool;
 
@@ -110,7 +112,7 @@ export function month(input = {}) {
         pool += purseFromFees;
         t.fees += fees; t.burned += burned; t.treasury += fees - purseFromFees - burned; t.subsidy += subsidy;
         t.races += 1; t.humans += k;
-        for (const who of humans) net[who] -= League.ENTRY_FEE;
+        for (const who of humans) { net[who] -= League.ENTRY_FEE; feesOf[who] += League.ENTRY_FEE; }
         const strengths = [...humans.map((who) => skill[who]), ...Array.from({ length: League.FIELD - k }, () => p.house)];
         const order = finish(strengths, rand);
         let paid = 0;
@@ -118,7 +120,7 @@ export function month(input = {}) {
         prizeOf[0] = purse - prizeOf.reduce((n, v) => n + v, 0);
         for (let place = 0; place < League.PURSE_SPLIT.length; place += 1) {
           const runner = order[place];
-          if (runner < k) { net[humans[runner]] += prizeOf[place]; points[humans[runner]] += League.POINTS[place]; paid += prizeOf[place]; }
+          if (runner < k) { net[humans[runner]] += prizeOf[place]; won[humans[runner]] += prizeOf[place]; points[humans[runner]] += League.POINTS[place]; paid += prizeOf[place]; }
           else t.housePrizes += prizeOf[place];
         }
         pool -= paid;
@@ -150,6 +152,7 @@ export function month(input = {}) {
       monthPrizeTop: Math.max(...monthPrize), monthPrizeWinners: [...monthPrize].filter((v) => v > 0).length,
     },
     supply: { burned: t.burned, emitted: t.emitted, net: t.emitted - t.burned },
+    detail: { won, feesOf, net },
   };
 }
 
@@ -195,6 +198,9 @@ export const GENESIS_ALL = GENESIS.reduce((n, g) => n + g.count, 0);
  *   sold          genesis horses in owners' hands (all rarities in the plan's proportions)
  *   equalShare    part of the royalty shared by every genesis horse sold (equally, or in proportion
  *                 to the price paid when `byPrice` is set: quotas); the rest goes by line: half to the founders of sire lines, half to the founders of dam lines
+ *   award         a breeder's award (proposed): this share of every race prize won by a descendant,
+ *                 paid by the winner to the founders of its lines only (none of it is shared equally)
+ *   prizesOfFees  what comes back in race prizes for each unit of entry fees (0.8 in a full league)
  *   sireSkew, damSkew   how unequal the lines are (0 = every founder the same; 1 = the 2nd most
  *                 used founder has half the descendants of the 1st, the 3rd a third, ...).
  *                 Mares are capped at eight foals, so dam lines are flatter than sire lines.
@@ -202,10 +208,12 @@ export const GENESIS_ALL = GENESIS.reduce((n, g) => n + g.count, 0);
  * rarity's quality plus chance. That is an assumption, like every number of behaviour here.
  */
 export function genesis(input = {}) {
-  const p = { players: 1000, horses: 2, starts: 0.5, days: 30, descended: 0.8, royalty: 0.05, sold: GENESIS_ALL, equalShare: 0.5, byPrice: false, sireSkew: 1, damSkew: 0.5, seed: 5, ...input };
+  const p = { players: 1000, horses: 2, starts: 0.5, days: 30, descended: 0.8, royalty: 0.05, sold: GENESIS_ALL, equalShare: 0.5, byPrice: false, award: 0, prizesOfFees: 0.8, sireSkew: 1, damSkew: 0.5, seed: 5, ...input };
   const rand = rng(p.seed);
   const feesMonth = p.players * p.horses * p.starts * p.days * League.ENTRY_FEE;
-  const pool = feesMonth * p.descended * p.royalty; // $STUD a month
+  const royaltyPool = feesMonth * p.descended * p.royalty; // $STUD a month
+  const awardPool = feesMonth * p.prizesOfFees * p.descended * p.award;
+  const pool = royaltyPool + awardPool;
   const founders = [];
   for (const kind of GENESIS) {
     const n = Math.round((p.sold * kind.count) / GENESIS_ALL);
@@ -213,12 +221,12 @@ export function genesis(input = {}) {
   }
   const quota = (f) => (p.byPrice ? f.priceUsd : 1);
   const quotas = founders.reduce((n, f) => n + quota(f), 0);
-  for (const f of founders) f.income += quotas ? (pool * p.equalShare * quota(f)) / quotas : 0;
+  for (const f of founders) f.income += quotas ? (royaltyPool * p.equalShare * quota(f)) / quotas : 0;
   for (const [male, skew] of [[true, p.sireSkew], [false, p.damSkew]]) {
     const line = founders.filter((f) => f.male === male).sort((a, b) => b.rank - a.rank);
     const weights = line.map((_, i) => 1 / Math.pow(i + 1, skew));
     const total = weights.reduce((n, w) => n + w, 0);
-    line.forEach((f, i) => { f.income += total ? ((pool * (1 - p.equalShare)) / 2) * (weights[i] / total) : 0; });
+    line.forEach((f, i) => { f.income += total ? ((royaltyPool * (1 - p.equalShare) + awardPool) / 2) * (weights[i] / total) : 0; });
   }
   const yearUsd = (f) => f.income * 12 * USD;
   const summary = (rows) => {
@@ -227,15 +235,56 @@ export function genesis(input = {}) {
     const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
     const price = rows[0].priceUsd;
     const mean = sorted.reduce((n, v) => n + v, 0) / sorted.length;
-    return { count: rows.length, priceUsd: price, meanUsd: mean, medianUsd: at(0.5), p10Usd: at(0.1), p90Usd: at(0.9), bestUsd: sorted[sorted.length - 1], meanYield: mean / price, medianYield: at(0.5) / price, p10Yield: at(0.1) / price, payingBack5Years: sorted.filter((v) => v * 5 >= price).length / sorted.length };
+    return { count: rows.length, priceUsd: price, meanUsd: mean, medianUsd: at(0.5), p10Usd: at(0.1), p90Usd: at(0.9), bestUsd: sorted[sorted.length - 1], meanYield: mean / price, medianYield: at(0.5) / price, p10Yield: at(0.1) / price, payingBack5Years: sorted.filter((v) => v * 5 >= price).length / sorted.length, p90Yield: at(0.9) / price, bestYield: sorted[sorted.length - 1] / price };
   };
   const paid = founders.reduce((n, f) => n + f.income, 0);
   const cost = founders.reduce((n, f) => n + f.priceUsd, 0);
   return {
-    input: p, poolMonthUsd: pool * USD, paidMonthUsd: paid * USD, sold: founders.length,
-    treasuryGivesUp: p.royalty * p.descended / League.FEE_SPLIT.treasury, // of what it takes from entry fees
+    input: p, royaltyMonthUsd: royaltyPool * USD, awardMonthUsd: awardPool * USD, poolMonthUsd: pool * USD, paidMonthUsd: paid * USD, sold: founders.length,
+    treasuryGivesUp: (p.royalty * p.descended) / League.FEE_SPLIT.treasury, // of what it takes from entry fees
     all: { meanUsd: founders.length ? (paid * 12 * USD) / founders.length : 0, meanYield: cost ? (paid * 12 * USD) / cost : 0 },
     byRarity: Object.fromEntries(GENESIS.map((kind) => [kind.rarity, summary(founders.filter((f) => f.rarity === kind.rarity))])),
+  };
+}
+
+/**
+ * A haras with more than rent (proposed, not built): the yard takes a cut of what its tenants'
+ * horses win, as a trainer does, and a share of their entry fees out of the treasury's part.
+ * Tenants are dealt to haras at random; a haras whose tenants ride well earns more, which is
+ * where the difference between one haras and another comes from.
+ *   cut         share of each race prize won by a horse stabled there (paid by the winner)
+ *   entryShare  share of each entry fee of a horse stabled there (out of the treasury's 10%)
+ */
+export function harasYards(input = {}) {
+  const p = { players: 1000, horses: 2, starts: 0.5, rent: 50, occupancy: 0.75, stalls: 6, priceUsd: 150, cut: 0.1, entryShare: 0.02, skillSd: 0.5, seed: 9, ...input };
+  const m = month({ players: p.players, horses: p.horses, starts: p.starts, rent: p.rent, skillSd: p.skillSd, divisions: true, pool: 1000, monthRule: "all", cap: 1e12, seed: p.seed });
+  const rand = rng(p.seed + 1);
+  // horses are dealt to yards: each yard holds stalls x occupancy horses on average
+  const yards = Math.max(1, Math.round((p.players * p.horses) / (p.stalls * p.occupancy)));
+  const income = new Float64Array(yards);
+  const held = new Float64Array(yards);
+  const rentOwner = World.splitAmount(Math.round(p.rent * WEEKS_PER_MONTH), World.SPLIT).owner;
+  let cutTotal = 0, entryTotal = 0;
+  for (let who = 0; who < p.players; who += 1) {
+    for (let h = 0; h < p.horses; h += 1) {
+      const yard = Math.floor(rand() * yards);
+      held[yard] += 1;
+      const cut = (m.detail.won[who] / p.horses) * p.cut, entry = (m.detail.feesOf[who] / p.horses) * p.entryShare;
+      income[yard] += rentOwner + cut + entry;
+      cutTotal += cut; entryTotal += entry;
+    }
+  }
+  const year = [...income].map((v) => v * 12 * USD).sort((a, b) => a - b);
+  const at = (q) => year[Math.min(year.length - 1, Math.floor(q * year.length))];
+  const mean = year.reduce((n, v) => n + v, 0) / year.length;
+  return {
+    input: p, yards,
+    yearUsd: { p10: at(0.1), median: at(0.5), mean, p90: at(0.9), best: year[year.length - 1] },
+    yield: { p10: at(0.1) / p.priceUsd, median: at(0.5) / p.priceUsd, mean: mean / p.priceUsd, p90: at(0.9) / p.priceUsd, best: year[year.length - 1] / p.priceUsd },
+    paybackMonthsMedian: at(0.5) > 0 ? (p.priceUsd / at(0.5)) * 12 : Infinity,
+    // who pays: the winners (their prizes, less the cut) and the treasury (its part of the fees)
+    playersPayMonthUsd: cutTotal * USD, playersPayEachUsd: (cutTotal * USD) / p.players, treasuryPaysMonthUsd: entryTotal * USD, treasuryMonthUsd: m.flows.treasury * USD,
+    playerMeanUsd: (m.players.mean - cutTotal / p.players) * USD,
   };
 }
 
@@ -367,6 +416,17 @@ function report() {
     const treasury = m.flows.treasury * USD;
     return { royalty: pct(royalty), fundoMesUsd: g.poolMonthUsd.toFixed(0), retornoMedio: pct(g.all.meanYield), comumMediana: pct(g.byRarity["comum"].medianYield), tesourariaMesUsd: treasury.toFixed(0), tesourariaDepoisUsd: (treasury - g.poolMonthUsd).toFixed(0), abreMao: pct(g.poolMonthUsd / treasury) };
   });
+  // 19. a haras with a trainer's cut of its tenants' prizes and a share of their entry fees
+  out.harasUpside = Object.entries(CASES).flatMap(([name, c]) => [["só aluguel (hoje)", 0, 0], ["aluguel + 10% dos prêmios + 2% das inscrições", 0.1, 0.02], ["aluguel + 15% dos prêmios + 3% das inscrições", 0.15, 0.03]].map(([design, cut, entryShare]) => {
+    const y = harasYards({ players: c.players, starts: c.starts, rent: c.rent, occupancy: c.occupancy, cut, entryShare });
+    return { caso: name, desenho: design, tipico: pct(y.yield.median), umEmDez: pct(y.yield.p90), melhor: pct(y.yield.best), piorDecimo: pct(y.yield.p10), mesesParaSePagar: Number.isFinite(y.paybackMonthsMedian) ? +y.paybackMonthsMedian.toFixed(0) : "nunca", jogadorPagaMesUsd: y.playersPayEachUsd.toFixed(2), jogadorMedioMesUsd: y.playerMeanUsd.toFixed(2), tesourariaAbreMao: pct(y.treasuryPaysMonthUsd / y.treasuryMonthUsd) };
+  }));
+  // 20. a genesis horse with the royalty and a breeder's award on descendants' prizes
+  out.genesisUpside = Object.entries(CASES).flatMap(([name, c]) => [["royalty 5%", 0.05, 0], ["royalty 5% + 5% dos prêmios dos descendentes", 0.05, 0.05], ["royalty 8% + 10% dos prêmios dos descendentes", 0.08, 0.1]].map(([design, royalty, award]) => {
+    const g = genesis({ players: c.players, starts: c.starts, descended: c.descended, sold: genesisFor(c.players), byPrice: true, royalty, award });
+    const r = g.byRarity;
+    return { caso: name, desenho: design, fundoMesUsd: g.poolMonthUsd.toFixed(0), comumTipico: pct(r["comum"].medianYield), comumUmEmDez: pct(r["comum"].p90Yield), comumMelhor: pct(r["comum"].bestYield), lendarioTipico: pct(r["lendário"].medianYield), lendarioUmEmDez: pct(r["lendário"].p90Yield), lendarioMelhorUsd: r["lendário"].bestUsd.toFixed(0), jogadorPagaMesUsd: (g.awardMonthUsd / c.players).toFixed(2) };
+  }));
   return out;
 }
 

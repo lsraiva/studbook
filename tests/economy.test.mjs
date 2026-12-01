@@ -5,7 +5,7 @@
  *
  *   node tests/economy.test.mjs
  */
-import { month, haras, lease, genesis, genesisFor, GENESIS_ALL, CASES, WEEKS_PER_MONTH } from "../tools/economy-sim.mjs";
+import { month, haras, lease, genesis, genesisFor, harasYards, GENESIS_ALL, CASES, WEEKS_PER_MONTH } from "../tools/economy-sim.mjs";
 import * as League from "../server/league.mjs";
 import * as World from "../server/world.mjs";
 
@@ -60,6 +60,11 @@ for (const input of [{ players: 30 }, { players: 400, divisions: true }, { playe
   ok("shared equally, every horse gets the same; by line alone, a few get most of it", near(flat.byRarity["comum"].bestUsd, flat.byRarity["comum"].p10Usd, 0.001) && lines.byRarity["comum"].bestUsd > 5 * lines.byRarity["comum"].medianUsd);
   const quotas = genesis({ byPrice: true, equalShare: 1 });
   ok("by quotas, the shared part returns the same on every price", near(quotas.byRarity["comum"].meanYield, quotas.byRarity["lendário"].meanYield, 0.001));
+  const plain = harasYards({ cut: 0, entryShare: 0 }), cutYards = harasYards({ cut: 0.1, entryShare: 0.02 });
+  ok("a commission raises what a haras earns, and the players and the treasury are who pay it", cutYards.yield.median > plain.yield.median && cutYards.playersPayMonthUsd > 0 && cutYards.treasuryPaysMonthUsd > 0 && plain.playersPayMonthUsd === 0 && cutYards.playerMeanUsd < plain.playerMeanUsd);
+  ok("...and it makes one haras differ from another more than rent alone does", cutYards.yield.best - cutYards.yield.p10 > plain.yield.best - plain.yield.p10);
+  const award = genesis({ byPrice: true, award: 0.05 }), noAward = genesis({ byPrice: true });
+  ok("a breeder's award adds to the royalty and goes by line only", near(award.poolMonthUsd, noAward.poolMonthUsd + award.awardMonthUsd, 0.01) && award.awardMonthUsd > 0 && award.byRarity["comum"].bestUsd - noAward.byRarity["comum"].bestUsd > award.byRarity["comum"].p10Usd - noAward.byRarity["comum"].p10Usd && near(award.paidMonthUsd, award.poolMonthUsd, 0.01));
   ok("the three cases are ordered", CASES.conservador.players < CASES.base.players && CASES.base.players < CASES.otimista.players && haras({ rent: CASES.conservador.rent, occupancy: CASES.conservador.occupancy }).usd < haras({ rent: CASES.base.rent, occupancy: CASES.base.occupancy }).usd);
 }
 
