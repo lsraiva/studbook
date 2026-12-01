@@ -297,6 +297,76 @@ export const CASES = Object.freeze({
 /** Genesis horses sold when the sale follows the league: one for every `per` league horses. */
 export const genesisFor = (players, horses = 2, per = 2.5) => Math.min(GENESIS_ALL, Math.round((players * horses) / per));
 
+/** How the league grows over three years in each case: league players at the start and at month 36. */
+export const PATHS = Object.freeze({
+  conservador: { from: 200, to: 1000 },
+  base: { from: 500, to: 5000 },
+  otimista: { from: 1000, to: 20000 },
+});
+
+/**
+ * The token over 36 months: what play needs to be HELD in $STUD against how many are in circulation.
+ *
+ * "Price" here is that ratio and nothing else: the price the use of the game sustains, with no
+ * speculation in it. It is not a forecast of a market price; it shows which way each rule pushes.
+ *
+ *   from, to        league players at month 0 and month 36 (geometric growth between)
+ *   perPlayer       a month of one player, in US$: { spent, burned, treasury } (from month())
+ *   floatWeeks      weeks of spending a player keeps as a working balance
+ *   bondHorse       US$ held in $STUD for each registered horse, returned when it leaves (0 = none)
+ *   bondHaras, bondGenesis   US$ held by the owner of each haras / genesis horse to receive its income
+ *   ratio           the month's prize as a share of the month's burn: below 1, the supply shrinks
+ *   buybackTreasury share of the treasury's recurring take spent buying $STUD to burn
+ *   buybackPrimary  share of the company's primary sales (haras and genesis, sold as the league grows) spent the same way
+ *   teamMonths      months over which the team's 150M are released after a 12-month lock
+ *   reserve         the 150M reserve: "unlock" at month 24, or "burn" (never circulates)
+ *   treasuryOut     share of the treasury's 200M that reaches the market over the 36 months
+ */
+export function token(input = {}) {
+  const p = { from: 500, to: 5000, months: 36, horses: 2, perPlayer: { spent: 20, burned: 2.55, treasury: 2.76 }, floatWeeks: 2, bondHorse: 0, bondHaras: 0, bondGenesis: 0, ratio: 1, buybackTreasury: 0, buybackPrimary: 0, teamMonths: 36, reserve: "unlock", treasuryOut: 0, launch: 150_000_000, ...input };
+  const growth = Math.pow(p.to / p.from, 1 / p.months);
+  const held = (players) => {
+    const horses = players * p.horses;
+    return players * p.perPlayer.spent * (p.floatWeeks / WEEKS_PER_MONTH) + horses * p.bondHorse + (horses / 4.5) * p.bondHaras + (horses / 2.5) * p.bondGenesis;
+  };
+  let circulating = p.launch, players = p.from, bought = 0, shrunk = 0, unlocked = 0;
+  const rows = [];
+  const price = () => held(players) / circulating;
+  rows.push({ month: 0, players: Math.round(players), heldUsd: held(players), circulating, price: price() });
+  for (let m = 1; m <= p.months; m += 1) {
+    const before = players;
+    players *= growth;
+    const at = price();
+    // tokens leaving for good: the part of the burn that is not emitted back, and the buyback
+    const netBurnUsd = before * p.perPlayer.burned * (1 - p.ratio);
+    const horsesNew = (players - before) * p.horses;
+    const primaryUsd = Math.max(0, horsesNew) * ((150 / 4.5) + (GENESIS.reduce((n, g) => n + g.count * g.priceUsd, 0) / GENESIS_ALL) / 2.5) * 0.8; // haras and genesis sold as the league grows; 80% is the company's
+    const buybackUsd = before * p.perPlayer.treasury * p.buybackTreasury + primaryUsd * p.buybackPrimary;
+    const out = Math.min(circulating * 0.5, (netBurnUsd + buybackUsd) / at);
+    shrunk += netBurnUsd / at; bought += buybackUsd / at;
+    // tokens arriving: the team after its lock, the reserve, and whatever of the treasury is sold
+    let incoming = 0;
+    if (m > 12 && m <= 12 + p.teamMonths) incoming += 150_000_000 / p.teamMonths;
+    if (m === 24 && p.reserve === "unlock") incoming += 150_000_000;
+    incoming += (200_000_000 * p.treasuryOut) / p.months;
+    unlocked += incoming;
+    circulating = Math.max(1, circulating - out + incoming);
+    if (m % 12 === 0) rows.push({ month: m, players: Math.round(players), heldUsd: held(players), circulating, price: price() });
+  }
+  const first = rows[0], last = rows[rows.length - 1];
+  return { input: p, rows, multiple: last.price / first.price, playersMultiple: p.to / p.from, supplyMultiple: last.circulating / first.circulating, heldPerPlayerUsd: held(1), unlocked, bought, shrunk, launchPrice: first.price, launchValuationUsd: first.price * 1_000_000_000 };
+}
+
+/** The rules tried on the token, each one added to the ones before it. */
+export const TOKEN_RULES = Object.freeze([
+  ["como está hoje", {}],
+  ["+ caução de dono de haras (US$ 50) e de gênese (US$ 10)", { bondHaras: 50, bondGenesis: 10 }],
+  ["+ caução por cavalo registrado (US$ 5)", { bondHorse: 5 }],
+  ["+ recompra: 50% da tesouraria e 20% da venda primária", { buybackTreasury: 0.5, buybackPrimary: 0.2 }],
+  ["+ reserva queimada e equipe em 48 meses", { reserve: "burn", teamMonths: 48 }],
+  ["+ prêmio do mês em 0,7 da queima", { ratio: 0.7 }],
+]);
+
 const usd = (stud) => `US$ ${(stud * USD).toFixed(2)}`;
 const pct = (v) => `${(v * 100).toFixed(0)}%`;
 
@@ -427,6 +497,33 @@ function report() {
     const r = g.byRarity;
     return { caso: name, desenho: design, fundoMesUsd: g.poolMonthUsd.toFixed(0), comumTipico: pct(r["comum"].medianYield), comumUmEmDez: pct(r["comum"].p90Yield), comumMelhor: pct(r["comum"].bestYield), lendarioTipico: pct(r["lendário"].medianYield), lendarioUmEmDez: pct(r["lendário"].p90Yield), lendarioMelhorUsd: r["lendário"].bestUsd.toFixed(0), jogadorPagaMesUsd: (g.awardMonthUsd / c.players).toFixed(2) };
   }));
+  // 21. the token over three years: each rule added to the ones before, on three paths of growth
+  const basePlayer = month({ players: 1000, starts: 0.5, divisions: true, pool: 1000, monthRule: "all", cap: 1e12, rent: 50 });
+  const perPlayer = { spent: (basePlayer.flows.spent * USD) / 1000, burned: (basePlayer.flows.burned * USD) / 1000, treasury: (basePlayer.flows.treasury * USD) / 1000 };
+  out.tokenPerPlayer = [{ gastoMesUsd: perPlayer.spent.toFixed(2), queimaMesUsd: perPlayer.burned.toFixed(2), tesourariaMesUsd: perPlayer.treasury.toFixed(2) }];
+  out.tokenRules = Object.entries(PATHS).flatMap(([name, path]) => {
+    let rules = {};
+    return TOKEN_RULES.map(([label, add]) => {
+      rules = { ...rules, ...add };
+      const t = token({ ...path, perPlayer, ...rules });
+      return { trajetoria: name, jogadores: `${path.from} → ${path.to}`, regra: label, paradoPorJogadorUsd: t.heldPerPlayerUsd.toFixed(0), circulacao36: `${Math.round(t.rows[t.rows.length - 1].circulating / 1e6)}M`, preco0: t.rows[0].price.toFixed(5), preco12: t.rows[1].price.toFixed(5), preco24: t.rows[2].price.toFixed(5), preco36: t.rows[3].price.toFixed(5), vezes: `${t.multiple.toFixed(2)}x` };
+    });
+  });
+  // 22. the same rules with no growth at all: what the unlocks do on their own
+  out.tokenFlat = [1000, 5000].flatMap((players) => {
+    let rules = {};
+    return TOKEN_RULES.filter((_, i) => i === 0 || i === 3 || i === 5).map(([label], index) => {
+      rules = Object.assign({}, ...TOKEN_RULES.slice(0, [0, 3, 5][index] + 1).map(([, add]) => add));
+      const t = token({ from: players, to: players, perPlayer, ...rules });
+      return { jogadores: players, regra: label.replace(/^\+ /, "até: "), preco0: t.rows[0].price.toFixed(5), preco36: t.rows[3].price.toFixed(5), vezes: `${t.multiple.toFixed(2)}x`, circulacao36: `${Math.round(t.rows[3].circulating / 1e6)}M` };
+    });
+  });
+  // 23. the launch price: what use sustains at launch against the US$ 0.01 the fees were sized with
+  out.tokenLaunch = Object.entries(PATHS).map(([name, path]) => {
+    const all = Object.assign({}, ...TOKEN_RULES.map(([, add]) => add));
+    const today = token({ ...path, perPlayer }), ruled = token({ ...path, perPlayer, ...all });
+    return { trajetoria: name, jogadoresNoLancamento: path.from, precoDeUsoHoje: today.launchPrice.toFixed(5), precoDeUsoComRegras: ruled.launchPrice.toFixed(5), avaliacaoTotalComRegrasUsd: Math.round(ruled.launchValuationUsd), referenciaDasTaxas: "0.01000", vezesAcimaDoUso: `${(0.01 / ruled.launchPrice).toFixed(0)}x` };
+  });
   return out;
 }
 

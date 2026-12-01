@@ -18,7 +18,7 @@ Todas as tabelas saem de `tools/economy-sim.mjs` (`node tools/economy-sim.mjs`),
 | **Dono de haras** | retorno muito alto no papel (127% ao ano a 75% de ocupação), mas 7% de ocupação se todos os haras forem vendidos para 200 jogadores | 40 a 60% ao ano a 75% de ocupação, com a ocupação protegida por regra |
 | **Comprador de haras médio ou grande** | paga 2 e 4 vezes mais por baia que o pequeno, sem renda a mais | preço por baia alinhado, ou venda adiada até existir a renda extra |
 | **Comprador de cavalo gênese** | fraco: paga US$ 25 a 150 por algo que o jogo gratuito entrega por US$ 1 de registro | com o royalty de linhagem da seção 10: cerca de 16 a 20% ao ano no caso base, 4 a 6% no conservador |
-| **Detentor do token** | fraco: o uso do jogo sustenta um preço cerca de 30 vezes menor que a referência de US$ 0,01 com 5.000 jogadores | depende de uma decisão de captura de valor que ainda não foi tomada (seção 7) |
+| **Detentor do token** | fraco: o uso do jogo sustenta um preço cerca de 30 vezes menor que a referência de US$ 0,01 com 5.000 jogadores, e cai 63% em três anos se a base não crescer | com recompra, reserva queimada e cauções, o preço de uso acompanha o crescimento da base e se sustenta sem ele; continua dependendo de a base crescer (seção 7) |
 | **Empresa** | US$ 274 mil de venda primária, uma vez; recorrente de US$ 2 a 4 por jogador da Liga por mês | igual; a tabela anterior de US$ 7,54 por jogador era inviável (seção 8) |
 
 **A conclusão em uma frase:** o ativo que se sustenta como investimento é o **haras**, desde que a venda de haras acompanhe o número de cavalos; o **token**, como está desenhado, é um meio de pagamento e não captura valor; e o **jogador médio paga para jogar** — "ganhar jogando" vale para a minoria que monta melhor que os outros, e isso precisa ser dito assim.
@@ -220,6 +220,59 @@ A referência de US$ 0,01 usada para dimensionar as taxas **não é um preço de
 
 Nenhuma está decidida. **Recomendo não vender token a ninguém antes de escolher uma**, e apresentar o haras, não o token, como o ativo de rendimento.
 
+### Os mecanismos em três anos, com números
+
+O dono perguntou pela valorização do $STUD. O modelo responde com uma única conta: **quanto valor precisa ficar parado em token, dividido por quantos tokens circulam.** É o preço que o uso do jogo sustenta, sem especulação nenhuma. Não é previsão de preço de mercado; serve para ver para que lado cada regra empurra.
+
+Três trajetórias de crescimento da Liga em 36 meses, que são premissas: conservadora (200 para 1.000 jogadores), base (500 para 5.000) e otimista (1.000 para 20.000). Cada regra soma às anteriores.
+
+| Regra | Parado por jogador | Em circulação no mês 36 | Conservadora | Base | Otimista |
+|---|---|---|---|---|---|
+| Como está hoje | US$ 9 | 400 milhões | 1,9 vez | 3,8 vezes | 7,5 vezes |
+| + caução do dono de haras (US$ 50) e de gênese (US$ 10) | US$ 39 | 400 milhões | 1,9 | 3,8 | 7,5 |
+| + caução por cavalo registrado (US$ 5) | US$ 49 | 400 milhões | 1,9 | 3,8 | 7,5 |
+| + recompra: 50% da tesouraria e 20% da venda primária | US$ 49 | 173 milhões | 4,0 | 8,7 | 18,8 |
+| + reserva queimada e equipe liberada em 48 meses | US$ 49 | 73 milhões | 9,2 | 20,6 | 45,7 |
+| + prêmio do mês em 0,7 da queima | US$ 49 | 56 milhões | 12,3 | 27,0 | 58,8 |
+
+(As três últimas colunas são quantas vezes o preço de uso do mês 36 é o do lançamento. A coluna de circulação é a da trajetória base.)
+
+**Esses múltiplos são grandes porque o ponto de partida é minúsculo, e é assim que devem ser lidos.** O preço de uso no lançamento, na trajetória base e com todas as regras, é de US$ 0,00016 por token: o total de tokens avaliado em US$ 165 mil. Vinte vezes isso é US$ 0,003.
+
+O que a tabela ensina:
+
+- **Caução sobe o nível, não o crescimento.** Com as cauções o preço de uso começa cinco vezes mais alto, mas cresce no mesmo ritmo. Ela dá piso.
+- **O que muda o crescimento é a oferta.** A recompra mais que dobra o múltiplo; queimar a reserva e alongar a liberação da equipe mais que dobra de novo. Juntas, as duas pesam mais do que todo o resto.
+- **A razão 0,7 acrescenta cerca de 30%**, e custa US$ 0,76 por mês a cada jogador, que já é quem menos recebe.
+- **Sem regra nenhuma, o crescimento de dez vezes na base vira menos de quatro no preço**, porque a oferta em circulação sobe de 150 para 400 milhões.
+
+### Sem crescimento
+
+| Jogadores, sem mudar em três anos | Como está hoje | Com cauções e recompra | Com todas as regras |
+|---|---|---|---|
+| 1.000 | cai para 0,37 do valor inicial | 0,64 | 1,93 |
+| 5.000 | 0,37 | 0,64 | 1,93 |
+
+Se a Liga parar de crescer, o desenho de hoje perde 63% do preço de uso só com as liberações de equipe e reserva. Com todas as regras, a recompra e a queima sustentam o preço mesmo sem crescimento.
+
+### O preço de lançamento
+
+| Trajetória | Jogadores no lançamento | Preço de uso hoje | Com todas as regras | Total de tokens a esse preço | A referência de US$ 0,01 está |
+|---|---|---|---|---|---|
+| Conservadora | 200 | US$ 0,00001 | US$ 0,00007 | US$ 66 mil | 152 vezes acima |
+| Base | 500 | US$ 0,00003 | US$ 0,00016 | US$ 165 mil | 61 vezes acima |
+| Otimista | 1.000 | US$ 0,00006 | US$ 0,00033 | US$ 329 mil | 30 vezes acima |
+
+Um token lançado a US$ 0,01 com 500 jogadores estaria 61 vezes acima do que o uso sustenta. Não quer dizer que cairia 61 vezes, porque mercado tem especulação; quer dizer que tudo acima do preço de uso depende de alguém acreditar, e que a chance de queda logo depois do lançamento é alta. **Lançar perto do que o uso sustenta, com a base que existir, é o que deixa espaço para subir com o crescimento.** A consequência prática é desconfortável: com poucas centenas de jogadores, o token inteiro vale, pelo uso, menos do que a venda de haras e de gênese rende.
+
+### O que o modelo do token não sabe
+
+- **Especulação**, que move preço de token muito mais do que uso no curto prazo, para os dois lados.
+- **Se a tesouraria vende os 200 milhões dela.** Supus que não; se vender, a oferta em circulação sobe na mesma medida.
+- **Se a equipe e os compradores da venda vendem ao serem liberados.** Supus que tudo o que é liberado circula.
+- **Liquidez.** A recompra num mercado raso move o preço mais do que o modelo diz, e a venda também.
+- **O crescimento**, que é a premissa de tudo.
+
 ---
 
 ## 8. A empresa, e a capacidade da Liga
@@ -257,7 +310,7 @@ O documento do projeto estimou US$ 7,54 de receita recorrente por jogador supond
 | 6 | **Carreira do cavalo em largadas** (48), como proposto: o registro cai de 8% para 2% do gasto do jogador, e a baia paga deixa de se perder | jogador e investidor (inquilino que fica) | médio; mexe no motor |
 | 7 | **Dar ao gênese uma renda real** antes de vendê-lo: o royalty de linhagem da seção 10, pago da parte da tesouraria, e a venda de gênese acompanhando a Liga como a de haras | comprador de gênese | médio; a empresa abre mão de cerca de um quinto da receita recorrente |
 | 8 | **Não vender haras médio e grande** até existir a renda que os diferencia, ou alinhar o preço por baia (US$ 300 e US$ 600) | investidor | decisão de venda |
-| 9 | **Escolher o mecanismo de captura de valor do token** antes de qualquer venda de token | detentor do token | decisão, depois contrato |
+| 9 | **Token: recompra com receita, reserva queimada e equipe em 48 meses, cauções de investidor**, e lançar perto do preço de uso. Decidir antes de qualquer venda de token | detentor do token | decisão, depois contrato; a empresa abre mão de metade da tesouraria e de um quinto da venda primária |
 | 10 | **Coberturas escassas:** uma a cada cinco largadas, teto de duas por mês, em vez de cinco | criador e comprador de gênese | na fase B |
 
 As recomendações 1, 2, 3 e 4 são baratas e mudam o veredito de três participantes. A 6 é a que estava em discussão antes deste estudo, e ele a confirma.

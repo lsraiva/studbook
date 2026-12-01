@@ -5,7 +5,7 @@
  *
  *   node tests/economy.test.mjs
  */
-import { month, haras, lease, genesis, genesisFor, harasYards, GENESIS_ALL, CASES, WEEKS_PER_MONTH } from "../tools/economy-sim.mjs";
+import { month, haras, lease, genesis, genesisFor, harasYards, token, TOKEN_RULES, PATHS, GENESIS_ALL, CASES, WEEKS_PER_MONTH } from "../tools/economy-sim.mjs";
 import * as League from "../server/league.mjs";
 import * as World from "../server/world.mjs";
 
@@ -66,6 +66,23 @@ for (const input of [{ players: 30 }, { players: 400, divisions: true }, { playe
   const award = genesis({ byPrice: true, award: 0.05 }), noAward = genesis({ byPrice: true });
   ok("a breeder's award adds to the royalty and goes by line only", near(award.poolMonthUsd, noAward.poolMonthUsd + award.awardMonthUsd, 0.01) && award.awardMonthUsd > 0 && award.byRarity["comum"].bestUsd - noAward.byRarity["comum"].bestUsd > award.byRarity["comum"].p10Usd - noAward.byRarity["comum"].p10Usd && near(award.paidMonthUsd, award.poolMonthUsd, 0.01));
   ok("the three cases are ordered", CASES.conservador.players < CASES.base.players && CASES.base.players < CASES.otimista.players && haras({ rent: CASES.conservador.rent, occupancy: CASES.conservador.occupancy }).usd < haras({ rent: CASES.base.rent, occupancy: CASES.base.occupancy }).usd);
+}
+
+{
+  // the token over three years
+  const flat = token({ from: 1000, to: 1000 });
+  ok("with no growth and no rule, the unlocks alone bring the price of use down", flat.multiple < 0.5 && near(flat.supplyMultiple, 400 / 150, 0.01));
+  const t = token({ from: 500, to: 5000, buybackTreasury: 0.5, buybackPrimary: 0.2, ratio: 0.7 });
+  const last = t.rows[t.rows.length - 1];
+  ok("tokens are neither made nor lost outside the rules", near(last.circulating, 150_000_000 + t.unlocked - t.bought - t.shrunk, 1), `${last.circulating} vs ${150_000_000 + t.unlocked - t.bought - t.shrunk}`);
+  ok("with no rule, the price of use follows players over supply", near(token({ from: 500, to: 5000 }).multiple, 10 / (400 / 150), 0.01));
+  let rules = {}, before = 0, level = 0;
+  const steps = TOKEN_RULES.map(([label, add]) => { rules = { ...rules, ...add }; return [label, token({ ...PATHS.base, ...rules })]; });
+  ok("every rule added leaves the price at month 36 at least as high", steps.every(([, r]) => { const price = r.rows[r.rows.length - 1].price; const fine = price >= before - 1e-12; before = price; return fine; }));
+  ok("a bond raises the level, not the growth: the multiple is the same", near(steps[0][1].multiple, steps[2][1].multiple, 0.01) && steps[2][1].launchPrice > 4 * steps[0][1].launchPrice);
+  ok("buying back and burning the reserve are what change the multiple", steps[3][1].multiple > 1.5 * steps[2][1].multiple && steps[4][1].multiple > 1.5 * steps[3][1].multiple);
+  ok("the price of use at launch is far below the US$ 0.01 the fees were sized with", steps[5][1].launchPrice < 0.001 && (level = steps[5][1].launchValuationUsd) < 1_000_000, String(level));
+  ok("a team released over more months puts fewer tokens out by month 36", token({ teamMonths: 48 }).unlocked < token({ teamMonths: 36 }).unlocked && near(token({ reserve: "burn" }).unlocked, token({}).unlocked - 150_000_000, 1));
 }
 
 console.log(bad ? `\n${bad} economy case(s) failed.` : "\neconomy cases passed.");
