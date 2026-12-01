@@ -58,7 +58,7 @@ Divisão de cada pagamento: **70% dono do haras · 15% tesouraria do jogo · 10%
 ### O que protege o token
 
 - **Prêmio pago por inscrição**, não por emissão. A emissão é só o bônus da liga.
-- **Emissão amarrada à queima:** a liga do mês distribui o menor valor entre o teto do cronograma e 1,5 vez o que foi queimado no mês anterior.
+- **Emissão amarrada à queima:** a liga do mês distribui o menor valor entre o teto do cronograma e o que foi queimado naquele mês (razão 1,0; era 1,5 até a decisão do dono em 30/11/2026).
 - **Queima em cada uso:** registro (100%), cruza (50%), melhoria de haras (80%), 10% de toda inscrição e de todo serviço.
 - **Oferta de cavalos sob controle:** égua com limite de potros na vida, garanhão com coberturas limitadas por temporada (o jogo já limita a 5), custo crescente por cruza, carreira com fim.
 - **Classes por nível**, para que cavalo mediano também tenha corrida que pode ganhar.
