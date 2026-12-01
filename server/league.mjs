@@ -41,12 +41,12 @@ export const GOINGS = Object.freeze(["sprint", "mile", "classic", "flying", "yie
 export const KEEP_RUN = 24;         // settled meetings kept for the record
 /**
  * The month's prize: the one place tokens are emitted for play. When a month ends, the stables
- * at the top of its table share a pool that is the SMALLER of a fixed cap and 1.5 times what was
+ * at the top of its table share a pool that is the SMALLER of a fixed cap and what was
  * burned in that month. So the emission follows the use of the game: a quiet month emits little,
  * no month emits more than the cap, and a month in which nothing was burned emits nothing.
  */
 export const MONTH_CAP = 10_000;    // test scale; the real schedule is in docs/MONETIZACAO-PROJETO.md
-export const MONTH_BURN_RATIO = 1.5;
+export const MONTH_BURN_RATIO = 1;   // the prize gives back what the month burned and no more (owner's decision, 2026-11-30; it was 1.5 in 0.73)
 export const MONTH_PLACES = 10;     // stables that share the pool, in proportion to their points
 export const KEEP_MONTHS = 12;
 /**
