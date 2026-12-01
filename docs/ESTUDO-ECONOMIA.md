@@ -1,0 +1,278 @@
+# Studbook — estudo da economia da Liga
+
+1 de dezembro de 2026. Estudo para decisão do dono, feito antes de mudar o relógio dos cavalos registrados e de abrir a cruza na Liga.
+
+**O que este documento é:** um modelo, não uma previsão. Ele usa as regras e as constantes reais do jogo (`server/league.mjs`, `server/world.mjs`) e responde "quem paga quem, e quanto sobra para cada um" sob premissas declaradas. Quantos jogadores virão, com que frequência correm e quão bem montam são entradas, não resultados. Nenhum número aqui é promessa de ganho para ninguém.
+
+Todas as tabelas saem de `tools/economy-sim.mjs` (`node tools/economy-sim.mjs`), que tem testes próprios em `tests/economy.test.mjs`: o dinheiro gasto pelos jogadores fecha, centavo a centavo, com prêmios, donos de haras, tesouraria, queima e bolsa.
+
+---
+
+## 1. Veredito por participante
+
+| Participante | Como está hoje | Com os ajustes da seção 9 |
+|---|---|---|
+| **Jogador do jogo gratuito** | não é afetado | não é afetado |
+| **Jogador médio da Liga** | perde cerca de US$ 10 por mês; 1% termina o mês no positivo | perde US$ 4 a 5 por mês; 20 a 25% terminam no positivo |
+| **Quem arrenda um cavalo** | mau negócio: com habilidade média, perde 30 de cada 50 $STUD de inscrição | perto do zero a zero; positivo para quem monta bem |
+| **Dono de haras** | retorno muito alto no papel (127% ao ano a 75% de ocupação), mas 7% de ocupação se todos os haras forem vendidos para 200 jogadores | 40 a 60% ao ano a 75% de ocupação, com a ocupação protegida por regra |
+| **Comprador de haras médio ou grande** | paga 2 e 4 vezes mais por baia que o pequeno, sem renda a mais | preço por baia alinhado, ou venda adiada até existir a renda extra |
+| **Comprador de cavalo gênese** | fraco: paga US$ 25 a 150 por algo que o jogo gratuito entrega por US$ 1 de registro | precisa de uma vantagem que hoje não existe (seção 6) |
+| **Detentor do token** | fraco: o uso do jogo sustenta um preço cerca de 30 vezes menor que a referência de US$ 0,01 com 5.000 jogadores | depende de uma decisão de captura de valor que ainda não foi tomada (seção 7) |
+| **Empresa** | US$ 274 mil de venda primária, uma vez; recorrente de US$ 2 a 4 por jogador da Liga por mês | igual; a tabela anterior de US$ 7,54 por jogador era inviável (seção 8) |
+
+**A conclusão em uma frase:** o ativo que se sustenta como investimento é o **haras**, desde que a venda de haras acompanhe o número de cavalos; o **token**, como está desenhado, é um meio de pagamento e não captura valor; e o **jogador médio paga para jogar** — "ganhar jogando" vale para a minoria que monta melhor que os outros, e isso precisa ser dito assim.
+
+---
+
+## 2. O circuito do dinheiro
+
+Tudo o que alguém ganha na Liga foi pago por outro jogador. A única exceção é o prêmio do mês, e ele só devolve o que foi queimado (razão 1,0 desde a 0.76).
+
+De cada 100 $STUD que os jogadores gastam num mês típico (1.000 jogadores, 2 cavalos cada, uma largada por cavalo a cada dois dias, aluguel padrão):
+
+| Destino | $STUD | O que é |
+|---|---|---|
+| Voltam em prêmios de corrida | 49 | 80% das inscrições, mais o subsídio da bolsa |
+| Voltam no prêmio do mês | 12 | a queima, devolvida |
+| Donos de haras | 21 | 70% dos aluguéis das baias de jogadores |
+| Tesouraria | 17 | 10% das inscrições, 15% dos aluguéis, e os aluguéis do Haras da Casa |
+| Bolsa de prêmios (variação) | 0 | em regime, entra o que sai |
+
+Ou seja: **61% voltam aos jogadores, 21% vão para os investidores de haras e 17% para a empresa.** O jogador médio gasta US$ 25 e recebe US$ 15,50 de volta.
+
+Duas coisas saem dessa tabela e orientam o resto do estudo:
+
+- **O aluguel é o maior custo do jogador e a renda inteira do investidor.** Quem corre pouco paga mais de aluguel do que de inscrição. Mexer no aluguel é mexer nos dois lados ao mesmo tempo (seção 5).
+- **O token não sai nem entra.** Abaixo do teto, o que é queimado é reemitido. A oferta em circulação só muda com as liberações de equipe, reserva e tesouraria.
+
+---
+
+## 3. O jogador da Liga
+
+### Quanto custa um mês
+
+Premissas: 1.000 jogadores, 2 cavalos, 0,5 largada por cavalo por dia, corridas com divisões (seção 8), prêmio do mês pago a todos que pontuaram.
+
+| Diferença de habilidade entre jogadores | 10% piores | Mediana | 10% melhores | O melhor | Terminam no positivo |
+|---|---|---|---|---|---|
+| nenhuma (todos iguais) | −US$ 14,53 | −US$ 9,78 | −US$ 4,69 | +US$ 2,04 | 1% |
+| pequena | −US$ 15,70 | −US$ 9,99 | −US$ 3,03 | +US$ 7,72 | 4% |
+| média | −US$ 18,26 | −US$ 10,63 | +US$ 0,60 | +US$ 16,88 | 11% |
+| grande | −US$ 20,76 | −US$ 11,93 | +US$ 5,13 | +US$ 25,34 | 18% |
+
+A habilidade decide **quem** fica no positivo, não **quanto** volta: em todos os casos voltam 62% do que foi gasto. Não sei qual dessas linhas é a real, porque depende de quanto a montaria muda o resultado, e só há uma corrida da Liga disputada em produção até hoje.
+
+### Poucos jogadores: o problema do começo
+
+A casa completa o campo até 8 cavalos, e o prêmio que um cavalo da casa ganha fica na bolsa. Com poucos inscritos por corrida, a maior parte da bolsa da corrida não chega a ninguém:
+
+| Jogadores | Inscritos humanos por corrida | Voltam em prêmio, de cada 100 de inscrição | Se a casa for mais forte que os jogadores |
+|---|---|---|---|
+| 50 | 1,3 | 73 | 46 |
+| 1.000 | 6,0 | 83 | 83 |
+
+Em regime o subsídio devolve isso, mas ele tem teto de 200 $STUD por corrida, e com um inscrito por corrida a bolsa acumula sem voltar. Hoje são 96 reuniões por dia para meia dúzia de cavalos: em produção, **das 25 reuniões mais recentes, 24 foram canceladas por falta de inscritos**, e na única disputada o jogador chegou em 6º e não recebeu nada.
+
+### O prêmio do mês
+
+| Regra | Teto | Premiados | Maior prêmio | Terminam no positivo |
+|---|---|---|---|---|
+| 10 primeiros (hoje) | 10.000 $STUD (hoje) | 10 | US$ 11,85 | 1% |
+| todos que pontuaram | 10.000 $STUD | 1.000 | US$ 0,28 | 1% |
+| 10 primeiros | sem teto de teste | 10 | US$ 363,12 | 1% |
+| todos que pontuaram | sem teto de teste | 1.000 | US$ 8,72 | 9% |
+
+Dois achados:
+
+- **O teto de teste (10.000 $STUD) é atingido com cerca de 33 jogadores.** Acima disso o prêmio do mês vira US$ 100 no total e a economia de teste passa a destruir token todo mês, o que não é o que se quer observar. O teto real do cronograma (3,75 milhões por mês no primeiro ano) só é atingido entre 12.000 e 15.000 jogadores, conforme o aluguel.
+- **Pagar só 10 haras concentra demais.** Com 1.000 jogadores, toda a queima do mês (US$ 3.065) iria para 10 contas, US$ 363 a primeira. Isso premia quem joga o dia inteiro ou opera várias contas, e deixa 99% dos jogadores sem nada.
+
+---
+
+## 4. Quem arrenda um cavalo
+
+Hoje quem arrenda paga a inscrição inteira (50 $STUD) e fica com 20 a 70% do prêmio. Resultado esperado de uma inscrição, em $STUD, numa corrida cheia:
+
+| Habilidade de quem monta | Vence | Parte de 50%, paga a inscrição toda | Parte de 70%, paga a inscrição toda | Parte de 50%, inscrição dividida |
+|---|---|---|---|---|
+| média | 13% | **−30,0** | −21,9 | −5,0 |
+| 1,5 vez a média | 18% | −23,4 | −12,8 | +1,6 |
+| 2 vezes | 22% | −18,3 | −5,6 | +6,7 |
+| 3 vezes | 30% | −10,4 | +5,4 | +14,6 |
+
+O dono do cavalo, que não paga nada, ganha de 12 a 40 $STUD por corrida nas mesmas linhas. **Como está, arrendar só vale para quem monta três vezes melhor que a média e ainda consegue 70%.** A porta de entrada para quem não tem cavalo, que era o objetivo, não funciona.
+
+Dividir a inscrição na mesma proporção do prêmio resolve: os dois lados passam a ter o mesmo resultado por corrida e o mesmo interesse.
+
+---
+
+## 5. O dono de haras
+
+É o participante com a melhor conta, e também o que mais depende de uma única variável: **ocupação**.
+
+### Um haras pequeno (6 baias, US$ 150)
+
+Renda do dono por mês, somando aluguel e uma estimativa modesta de certificados e cuidado na cruza:
+
+| Ocupação | Aluguel de US$ 0,20/semana | US$ 1,10/semana (padrão de hoje) | US$ 2,00/semana (teto) |
+|---|---|---|---|
+| 20% | US$ 0,92 · 7% ao ano | US$ 4,22 · 34% | US$ 7,50 · 60% |
+| 40% | US$ 1,84 · 15% | US$ 8,44 · 68% | US$ 14,99 · 120% |
+| 60% | US$ 2,76 · 22% | US$ 12,66 · 101% | US$ 22,49 · 180% |
+| 80% | US$ 3,68 · 29% | US$ 16,88 · 135% | US$ 29,98 · 240% |
+| 100% | US$ 4,60 · 37% | US$ 21,10 · 169% | US$ 37,48 · 300% |
+
+Com o aluguel padrão e boa ocupação, o haras se paga em 7 a 9 meses. **Isso é alto demais para durar**: quem paga é o jogador, para quem o aluguel já é o maior custo, e um retorno desses faria o preço do haras no mercado secundário subir até o rendimento voltar ao normal. O número bonito no papel é sinal de parâmetro desalinhado, não de bom negócio.
+
+### O aluguel visto pelos dois lados
+
+1.000 jogadores, haras com 75% de ocupação:
+
+| Aluguel por semana | Resultado médio do jogador por mês | Jogadores no positivo | Haras por mês | Retorno ao ano | Meses para se pagar |
+|---|---|---|---|---|---|
+| US$ 0,20 | −US$ 3,00 | 29% | US$ 3,45 | 28% | 43 |
+| US$ 0,30 | −US$ 3,72 | 25% | US$ 4,80 | 38% | 31 |
+| **US$ 0,50** | **−US$ 5,22** | **20%** | **US$ 7,59** | **61%** | **20** |
+| US$ 0,80 | −US$ 7,44 | 13% | US$ 11,68 | 93% | 13 |
+| US$ 1,10 (hoje) | −US$ 9,66 | 9% | US$ 15,82 | 127% | 10 |
+| US$ 2,00 (teto) | −US$ 16,30 | 2% | US$ 28,11 | 225% | 5 |
+
+Entre US$ 0,30 e 0,50 por semana o jogador perde metade do que perde hoje, um em cada quatro ou cinco termina o mês no positivo, e o haras ainda rende 38 a 61% ao ano. É a faixa em que os dois lados ficam.
+
+### Oferta de baias contra cavalos procurando baia
+
+Os 680 haras do plano somam **5.520 baias** (3.000 nos pequenos, 1.800 nos médios, 720 nos grandes).
+
+| Jogadores da Liga | Cavalos | Ocupação se todos os haras estiverem vendidos | Ocupação só com os pequenos | Haras pequenos que cabem a 75% |
+|---|---|---|---|---|
+| 200 | 400 | 7% | 13% | 88 |
+| 500 | 1.000 | 18% | 33% | 222 |
+| 1.000 | 2.000 | 36% | 67% | 444 |
+| 2.000 | 4.000 | 72% | 100% | 888 |
+| 3.000 | 6.000 | 100% | 100% | 1.333 |
+
+**Este é o risco central para o investidor.** Vender os 500 haras pequenos com 500 jogadores deixa cada dono com um terço das baias ocupadas, e a concorrência entre donos leva o aluguel ao piso da faixa: 20% de ocupação a US$ 0,20 rende 7% ao ano e leva 163 meses para se pagar. O que protege quem compra é uma regra pública de emissão: só se vende haras novo enquanto a ocupação geral estiver acima de um patamar.
+
+### Os tiers
+
+Mesmo aluguel (US$ 0,50) e mesma ocupação (75%):
+
+| Tier | Baias | Preço | Preço por baia | Renda por mês | Retorno ao ano | Preço que daria o mesmo retorno do pequeno |
+|---|---|---|---|---|---|---|
+| Pequeno | 6 | US$ 150 | US$ 25 | US$ 7,59 | 61% | US$ 150 |
+| Médio | 12 | US$ 600 | US$ 50 | US$ 15,17 | 30% | US$ 300 |
+| Grande | 24 | US$ 2.500 | US$ 104 | US$ 30,35 | 15% | US$ 600 |
+
+O médio custa o dobro por baia e o grande o quádruplo, e hoje nenhum dos dois tem renda que o pequeno não tenha. A "pista de treino" e o "sediar reuniões" do plano não existem. Para um grande igualar o pequeno só com parte das inscrições, os 30 grandes precisariam receber juntos cerca de 19% de todas as inscrições com 1.000 jogadores — mais do que os 10% que a tesouraria inteira recebe. **Como estão, médio e grande não são atrativos e não deveriam ser vendidos.**
+
+---
+
+## 6. O comprador de cavalo gênese
+
+O que o plano oferece: um fundador com pelagem rara e moldura, coberturas para vender e 2% sobre a venda dos filhos.
+
+- **Para correr**, o gênese não rende mais que qualquer cavalo: as classes igualam o nível, e o resultado esperado de uma inscrição é negativo para o jogador médio.
+- **Para vender coberturas**, a conta não fecha para a maioria. Com 1.000 jogadores e carreira de 48 largadas, a Liga precisa de cerca de 625 potros novos por mês. Se metade dos 2.000 cavalos for garanhão e cada um liberar 5 coberturas por mês, a oferta é de 5.000: **oito vezes a procura.** A renda de cruza fica com os poucos melhores garanhões, como nas corridas de verdade.
+- **Contra o registro**, o gênese perde: um cavalo criado no jogo gratuito entra na Liga por 100 $STUD (US$ 1). O gênese custa de 25 a 150 vezes isso.
+
+Hoje o gênese é um item de coleção. Para ser mais que isso ele precisa de algo que o cavalo comum não tenha. As opções que vejo, em ordem de força:
+
+1. **Ascendência exigida:** só entra na Liga quem descende de um gênese (o plano já diz isso numa frase, mas a regra de registro não exige). Toda a criação passa a pagar ao comprador de gênese pela cobertura.
+2. **Registro mais caro para quem não descende de gênese**, por exemplo US$ 10 a 15.
+3. **Coberturas escassas de verdade:** liberar uma a cada cinco largadas, com teto de duas por mês.
+
+Sem uma delas, vender 2.400 gênese a esses preços é vender uma expectativa que o desenho não sustenta.
+
+---
+
+## 7. O detentor do token
+
+### O que o uso do jogo sustenta
+
+As taxas são definidas em dólar e pagas em $STUD (decisão de 30/11). Isso é bom para o jogador e para o dono de haras, cuja renda fica estável em dólar. Mas tem uma consequência: **o jogo precisa de um valor fixo em dólares circulando, não de uma quantidade fixa de tokens.** Se o preço do token cair pela metade, o jogo passa a usar o dobro de tokens e nada mais muda.
+
+Se cada jogador mantiver duas semanas de gasto como saldo, e só 150 milhões de tokens estiverem em circulação no lançamento (venda e comunidade, antes de qualquer liberação):
+
+| Jogadores da Liga | Gasto por mês | Saldo de uso | Preço que só o uso sustenta |
+|---|---|---|---|
+| 1.000 | US$ 20 mil | US$ 10 mil | US$ 0,00007 |
+| 5.000 | US$ 100 mil | US$ 50 mil | US$ 0,00033 |
+| 20.000 | US$ 399 mil | US$ 200 mil | US$ 0,00133 |
+| 100.000 | US$ 2 milhões | US$ 1 milhão | US$ 0,00666 |
+
+A referência de US$ 0,01 usada para dimensionar as taxas **não é um preço de mercado**: ela avalia o total de tokens em US$ 10 milhões. Com 5.000 jogadores, o uso sustenta um preço 30 vezes menor. Acima disso, o preço seria especulação.
+
+### Por que o token não captura valor
+
+- **A queima é toda devolvida.** Com razão 1,0 e abaixo do teto, a oferta não encolhe.
+- **Metade da oferta é de quem está dentro:** equipe (15%), reserva (15%) e tesouraria (20%) somam 500 milhões, que entram em circulação com o tempo. A equipe sozinha libera 4,2 milhões por mês a partir do 13º mês.
+- **Nada trava token.** Aluguel, inscrição e serviços são fluxo: o token entra e sai. Não há nada que precise ficar parado.
+
+### O que mudaria isso
+
+| Mecanismo | Efeito | Custo |
+|---|---|---|
+| **Recompra com receita em dólar:** a empresa compromete uma parte fixa da receita (venda primária e tesouraria) para comprar e queimar | cria procura que não depende de especulação | reduz o caixa da empresa; precisa estar coberto pelo parecer |
+| **Caução em $STUD por cavalo registrado**, devolvida quando ele sai da Liga | trava token em proporção ao número de cavalos | mais um custo de entrada para o jogador |
+| **Razão do prêmio abaixo de 1,0** (por exemplo 0,7) | a oferta encolhe 30% da queima a cada mês | menos prêmio para o jogador |
+| **Haras vendido só em $STUD** | grande procura pontual | contraria a decisão de vender em USDC e Pix |
+
+Nenhuma está decidida. **Recomendo não vender token a ninguém antes de escolher uma**, e apresentar o haras, não o token, como o ativo de rendimento.
+
+---
+
+## 8. A empresa, e a capacidade da Liga
+
+### A Liga não comporta o volume que a tabela de receita supunha
+
+O documento do projeto estimou US$ 7,54 de receita recorrente por jogador supondo 2 largadas por cavalo por dia. Mas há uma reunião a cada 15 minutos com no máximo 8 inscritos: **768 largadas por dia no total.** Com 2 largadas por dia, isso atende 192 jogadores.
+
+| 1.000 jogadores, largadas por cavalo por dia | Inscrições pedidas por dia | Recusadas hoje | Receita da tesouraria por mês, hoje | Com divisões |
+|---|---|---|---|---|
+| 0,25 | 500 | 3% | US$ 3.495 | US$ 3.518 |
+| 0,5 | 1.000 | 27% | US$ 3.866 | US$ 4.268 |
+| 1 | 2.000 | 62% | US$ 3.920 | US$ 5.768 |
+| 2 | 4.000 | 81% | US$ 3.920 | US$ 8.768 |
+
+"Divisões" é abrir, no mesmo horário, tantas corridas da classe quantas as inscrições pedirem. Sem isso a receita trava em cerca de US$ 3,9 mil por mês, não importa quantos jogadores cheguem.
+
+### A conta da empresa
+
+- **Venda primária:** US$ 342 mil se tudo for vendido, US$ 274 mil para a empresa. Entra uma vez, e a seção 5 mostra que vender tudo cedo prejudica quem comprou.
+- **Recorrente:** de US$ 2 a 4 por jogador da Liga por mês, conforme o aluguel. Com 1.000 jogadores, US$ 2 a 4 mil por mês; com 5.000, US$ 10 a 21 mil.
+- **Baixar o aluguel reduz a receita da empresa** (15% de cada aluguel): de US$ 4,27 para US$ 2,76 por jogador a US$ 0,50 por semana. É o preço de um jogo em que o jogador fica.
+
+---
+
+## 9. Recomendações, em ordem de importância
+
+| # | Mudança | Para quem melhora | Esforço |
+|---|---|---|---|
+| 1 | **Regra pública de emissão de haras:** só vender haras novo enquanto a ocupação geral estiver acima de 75%. Na prática, um haras pequeno para cada 4,5 cavalos registrados | investidor | regra de venda, sem código de jogo |
+| 2 | **Baixar o aluguel:** padrão de US$ 0,50 por semana (hoje 1,10), faixa de 0,10 a 1,00 | jogador; o investidor continua com 40 a 60% ao ano | constantes |
+| 3 | **Dividir a inscrição do arrendamento** na mesma proporção do prêmio | quem arrenda | pequeno |
+| 4 | **Prêmio do mês para todos que pontuaram**, na proporção dos pontos, em vez de 10 haras; e subir o teto de teste para que ele não trave aos 33 jogadores | jogador médio; reduz o incentivo a várias contas | pequeno |
+| 5 | **Menos reuniões enquanto há poucos jogadores, e divisões quando houver muitos:** o número de corridas acompanha as inscrições | jogador (campos cheios) e empresa (capacidade) | médio |
+| 6 | **Carreira do cavalo em largadas** (48), como proposto: o registro cai de 8% para 2% do gasto do jogador, e a baia paga deixa de se perder | jogador e investidor (inquilino que fica) | médio; mexe no motor |
+| 7 | **Dar ao gênese uma vantagem real** antes de vendê-lo: ascendência exigida para entrar na Liga, ou registro caro para quem não descende de gênese | comprador de gênese | regra de registro |
+| 8 | **Não vender haras médio e grande** até existir a renda que os diferencia, ou alinhar o preço por baia (US$ 300 e US$ 600) | investidor | decisão de venda |
+| 9 | **Escolher o mecanismo de captura de valor do token** antes de qualquer venda de token | detentor do token | decisão, depois contrato |
+| 10 | **Coberturas escassas:** uma a cada cinco largadas, teto de duas por mês, em vez de cinco | criador e comprador de gênese | na fase B |
+
+As recomendações 1, 2, 3 e 4 são baratas e mudam o veredito de três participantes. A 6 é a que estava em discussão antes deste estudo, e ele a confirma.
+
+---
+
+## 10. O que o modelo não sabe
+
+- **Quantos jogadores virão e quanto ficam.** Hoje há 24 contas, 4 com token de teste. Tudo acima depende de uma base que ainda não existe; esse continua sendo o maior risco.
+- **Quanto a montaria muda o resultado.** Define se 4% ou 18% dos jogadores terminam no positivo.
+- **A força dos cavalos da casa** contra os dos jogadores. Com poucos jogadores isso decide se voltam 73 ou 46 de cada 100 de inscrição.
+- **Quanto cada jogador corre.** Usei 0,5 largada por cavalo por dia; a única conta que usou a Liga a sério em produção gastou 36 vezes mais em baia, registro e serviços do que em inscrições.
+- **O preço do token.** O modelo trabalha em dólar justamente porque as taxas são em dólar; ele não diz quanto o token vale, só quanto o uso sustenta.
+- **Custos da empresa**, que não entram em nenhuma conta aqui.
+
+## 11. O estado real, para comparar
+
+Produção, 1 de dezembro de 2026, token de teste: 24 contas, 4 com token; 20.000 $STUD distribuídos pela torneira, 1.667 queimados, nenhum emitido; 1 haras comprado; 2.582 $STUD gastos em baias, 1.200 em registros, 1.314 em cuidado na cruza, 300 em certificados e 150 em inscrições; 1 reunião disputada e 24 canceladas; nenhum ponto marcado; novembro fechou com prêmio zero.
