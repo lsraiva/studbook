@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.76.0";
-import { paintCoat } from "./coat-portrait.js?v=0.76.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.76.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.76.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.77.0";
+import { paintCoat } from "./coat-portrait.js?v=0.77.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.77.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.77.0";
 
 import {
   applyAction,
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.76.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.77.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2661,7 +2661,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.76.0");
+      module ??= await import("./registry-card.js?v=0.77.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2725,7 +2725,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.76.0");
+  recapModule ??= import("./recap.js?v=0.77.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3649,7 +3649,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.76.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.77.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -5039,8 +5039,8 @@ async function loadExhibition() {
     const out = await cloudApi("/api/race/exhibition", { token: tokenStore.get() });
     const race = out.race;
     const key = race.runners.find((row) => row.mine)?.key ?? null;
-    const send = (inputs) =>
-      cloudApi("/api/race/ride", { method: "POST", token: tokenStore.get(), body: { session: race.session, key, inputs } }).then((answer) => answer.race);
+    const send = (inputs, chosen = key) =>
+      cloudApi("/api/race/ride", { method: "POST", token: tokenStore.get(), body: { session: race.session, key: chosen, inputs } }).then((answer) => answer.race);
     return { race, ride: key ? { key, send } : null };
   }
   const { prepareExhibition, runExhibition } = await import("./race/exhibition.js");
@@ -5050,7 +5050,7 @@ async function loadExhibition() {
   if (!prep) throw new Error("declare at least two runners first");
   const race = runExhibition(prep);
   const key = race.runners.find((row) => row.mine)?.key ?? null;
-  return { race, ride: key ? { key, send: async (inputs) => runExhibition(prep, { ride: { key, inputs } }) } : null };
+  return { race, ride: key ? { key, send: async (inputs, chosen = key) => runExhibition(prep, { ride: { key: chosen, inputs } }) } : null };
 }
 
 async function openLiveRace() {
@@ -5152,7 +5152,9 @@ async function rideOfficialOffline() {
   const first = runLive(prep, { viewer });
   const mine = first.runners.find((row) => row.mine);
   const rides = {};
-  const run = () => runLive(prep, { rides, viewer, rideKey: mine?.key ?? null });
+  let riding = mine?.key ?? null; // which of her runners she rides: hers to change until the first order
+  const horseOf = (key) => first.runners.find((row) => row.key === key)?.horseId;
+  const run = () => runLive(prep, { rides, viewer, rideKey: riding });
   const pace = livePace(first);
   // ?livespeed=N plays the offline race faster (tests and previews; online the room owns the clock)
   const fast = Number(new URLSearchParams(location.search).get("livespeed"));
@@ -5167,7 +5169,7 @@ async function rideOfficialOffline() {
     reducedMotion: REDUCED_MOTION,
     sound: soundOn,
     official: { speed: pace.speed, clock: () => ((performance.now() - startsAt) / 1000) * pace.speed, onFinish: settle },
-    ride: mine ? { key: mine.key, send: async (inputs) => { rides[mine.horseId] = inputs.map((row) => ({ tick: row.tick, order: row.order })); return run(); } } : null,
+    ride: mine ? { key: mine.key, onChoose: (key) => { riding = key; }, send: async (inputs, key = riding) => { riding = key; rides[horseOf(key)] = inputs.map((row) => ({ tick: row.tick, order: row.order })); return run(); } } : null,
     // leaving before the finish: the meeting is settled with the orders given so far
     onClose: () => { settle(); stage.remove(); document.removeEventListener("keydown", onKey); },
     onRideError: (error) => toast(translateMessage(error?.message ?? String(error)), true),
@@ -5267,7 +5269,7 @@ async function rideOfficialOnline(source = ROOM_RACE) {
         official: { speed, clock, onFinish: () => { refresh(); setTimeout(refresh, 2500); } },
         ride: mine && !over ? {
           key: mine.key,
-          send: (inputs) => source.order(mine.key, inputs)
+          send: (inputs, key = mine.key) => source.order(key, inputs)
             .then((reply) => { hear(reply); return reply.race; }),
         } : null,
         onClose: leave,

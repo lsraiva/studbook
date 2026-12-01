@@ -2,7 +2,8 @@
  * The race, on screen. A canvas renderer for an exhibition result from exhibition.js.
  *
  * Every position comes from the causal engine's frames (4 per second), interpolated to the
- * display rate: nothing is scripted toward a known finish. The camera follows the leaders,
+ * display rate: nothing is scripted toward a known finish. The camera follows the horse the
+ * player rides (or her best-placed runner when she only watches), and the leaders otherwise,
  * the course is the same oval the engine ran on (assets/race/track.js), and the HUD reads the
  * live order from the same positions. Reduced motion shows the finish and the result only.
  */
@@ -44,7 +45,9 @@ export class RaceScene {
     // Riding (options.ride = { key, send(inputs) -> Promise<race> }): the player's own runner
     // takes orders during the race. Each order re-runs the same deterministic race, so what
     // has been shown stays true and only what follows the order changes.
-    this.ride = !this.reduced && options.ride && this.byKey.get(options.ride.key)?.mine ? options.ride : null;
+    // With more than one runner of her own she chooses which to ride, until her first order.
+    this.ride = !this.reduced && options.ride && this.byKey.get(options.ride.key)?.mine ? { ...options.ride } : null;
+    this.rideChoices = this.ride ? data.runners.filter((r) => r.mine).map((r) => r.key) : [];
     // An official race (options.official = { clock(), speed, onFinish() }): time is the room's,
     // never this screen's, so there is no pause, no second speed and no second go.
     this.official = options.official ?? null;
@@ -90,8 +93,9 @@ export class RaceScene {
     const say = window.__studbookI18n?.translate ?? ((x) => x);
     heading.append(el("span", "", say(this.data.label)), el("span", "", ` · ${this.data.distance} m`));
     const riding = this.ride ? this.byKey.get(this.ride.key) : null;
-    const kind = this.official ? "Corrida oficial" : "Exibição";
-    title.append(el("span", "rs-eyebrow", riding ? `${kind} · você monta ${shortName(riding.name)}` : this.official ? "Corrida oficial · ao vivo" : "Exibição · motor causal"), heading);
+    this.kind = this.official ? "Corrida oficial" : "Exibição";
+    this.eyebrow = el("span", "rs-eyebrow", riding ? `${this.kind} · você monta ${shortName(riding.name)}` : this.official ? "Corrida oficial · ao vivo" : "Exibição · motor causal");
+    title.append(this.eyebrow, heading);
     this.clock = el("div", "rs-clock", "0.0 s");
     this.toGo = el("div", "rs-togo", `faltam ${this.data.distance} m`);
     const right = el("div", "rs-right");
@@ -209,6 +213,23 @@ export class RaceScene {
     this.energyFill = el("i");
     gauge.append(el("span", "", "Fôlego"), this.energyFill);
     this.energyGauge = gauge;
+    // which of her runners she rides: a choice only while no order has been given
+    this.rideChooser = null;
+    if (this.rideChoices.length > 1) {
+      const chooser = el("div", "rs-ride-choose");
+      chooser.setAttribute("role", "group");
+      chooser.setAttribute("aria-label", "Qual cavalo montar");
+      chooser.append(el("span", "rs-ride-choose-label", "Montar"));
+      for (const key of this.rideChoices) {
+        const button = el("button", "rs-ride-pick", shortName(this.byKey.get(key)?.name));
+        button.type = "button";
+        button.dataset.rideKey = key;
+        button.setAttribute("aria-pressed", String(key === this.ride.key));
+        button.addEventListener("click", () => this.chooseRide(key));
+        chooser.append(button);
+      }
+      this.rideChooser = chooser;
+    }
     const row = el("div", "rs-ride-row");
     this.rideButtons = {};
     const add = (order, label, key, hint) => {
@@ -226,7 +247,7 @@ export class RaceScene {
     add("push", "Ritmo", "S", "Ritmo forte de corrida.");
     add("kick", "Arrancar", "D", "Tudo o que resta: gasta o fôlego depressa. Guarde para o final.");
     add("out", "Por fora →", "→", "Ir para a raia de fora: caminho livre, mais terreno nas curvas.");
-    panel.append(this.rideState, gauge, row);
+    panel.append(this.rideState, ...(this.rideChooser ? [this.rideChooser] : []), gauge, row);
     this.stage.append(panel);
     this.stage.classList.add("riding");
     this.onRideKey = (event) => {
@@ -238,6 +259,31 @@ export class RaceScene {
       this.order(order);
     };
     document.addEventListener("keydown", this.onRideKey);
+  }
+
+  /** Ride another of her own runners. Only before the first order: after it, the ride is hers to finish. */
+  chooseRide(key) {
+    if (!this.ride || !this.rideChoices.includes(key) || key === this.ride.key) return;
+    if (this.inputs.length || this.rideLocked) return;
+    this.ride.key = key;
+    this.options.ride?.onChoose?.(key);
+    if (!this.open) this.autoPlace = this.original.placings?.find((p) => p.key === key)?.position ?? this.autoPlace;
+    this.eyebrow.textContent = `${this.kind} · você monta ${shortName(this.byKey.get(key)?.name)}`;
+    for (const button of this.rideChooser?.querySelectorAll("button") ?? []) button.setAttribute("aria-pressed", String(button.dataset.rideKey === key));
+    this.say(`Você monta ${shortName(this.byKey.get(key)?.name)}.`);
+    if (!this.playing) this.draw();
+  }
+  /** The first order settles which horse is ridden: the chooser stays to show it, and no longer answers. */
+  lockRide() {
+    if (this.rideLocked) return;
+    this.rideLocked = true;
+    for (const button of this.rideChooser?.querySelectorAll("button") ?? []) button.disabled = true;
+    this.rideChooser?.classList.add("locked");
+  }
+  /** The runner the camera stays with: the one ridden, else the player's best placed, else the leader. */
+  focusOf(runners) {
+    if (this.ride) return runners.find((r) => r.key === this.ride.key) ?? runners[0];
+    return runners.find((r) => this.byKey.get(r.key)?.mine) ?? runners[0];
   }
 
   /** The ridden runner's energy at time t (0..1), read from its frames. */
@@ -261,11 +307,12 @@ export class RaceScene {
     const tick = Math.ceil((this.t + 0.35 * this.speed * this.boost) * hz);
     const input = { tick, order: type };
     this.inputs.push(input);
+    this.lockRide();
     // optimistic: the button waits while the order is on its way
     if (lane) this.cool.lane = this.t + 1; else this.cool.tactic = this.t + 1;
     this.rideButtons[type]?.classList.add("sent");
     const seq = (this.rideSeq += 1);
-    Promise.resolve(this.ride.send(this.inputs.map((row) => ({ ...row }))))
+    Promise.resolve(this.ride.send(this.inputs.map((row) => ({ ...row })), this.ride.key))
       .then((race) => {
         if (seq !== this.rideSeq || !race) return; // a later order already answered for this one
         this.setData(race);
@@ -440,16 +487,24 @@ export class RaceScene {
     const leader = runners[0];
     this.leaderLeft = this.data.distance - leader.x;
 
-    // camera: follow the front of the field; frame the leaders, never the whole oval
-    const front = runners.slice(0, Math.min(4, runners.length));
+    // camera: stay with the player's horse when she has one in the race, with the leaders otherwise;
+    // frame it and those around it, never the whole oval
+    const focus = this.focusOf(runners);
+    const own = focus !== leader || Boolean(this.byKey.get(focus.key)?.mine);
+    const place = runners.indexOf(focus);
+    const front = own ? runners.slice(Math.max(0, place - 2), Math.min(runners.length, place + 3)) : runners.slice(0, Math.min(4, runners.length));
     const at = (r) => pointAt(this.data.distance, Math.min(r.x, this.data.distance + 12), r.lane);
     const mean = front.reduce((acc, r) => { const p = at(r); return { x: acc.x + p.x / front.length, y: acc.y + p.y / front.length }; }, { x: 0, y: 0 });
-    const lead = at(leader);
-    const target = { x: (mean.x + lead.x) / 2, y: (mean.y + lead.y) / 2 };
-    // look ahead along the running line, so the leaders have room in front of them
-    const racing = leader.x < this.data.distance;
+    const lead = at(focus);
+    // her own horse is never allowed to leave the picture: it weighs three parts in four
+    const target = own ? { x: (mean.x + lead.x * 3) / 4, y: (mean.y + lead.y * 3) / 4 } : { x: (mean.x + lead.x) / 2, y: (mean.y + lead.y) / 2 };
+    // look ahead along the running line, so the horse has room in front of it
+    const racing = focus.x < this.data.distance;
     const ahead = racing ? 0.16 : 0;
-    const spread = Math.max(18, Math.min(leader.x, this.data.distance) - Math.min(runners[runners.length - 1].x, this.data.distance));
+    const post = this.data.distance;
+    const spread = own
+      ? Math.max(18, Math.min(front[0].x, post) - Math.min(front[front.length - 1].x, post))
+      : Math.max(18, Math.min(leader.x, post) - Math.min(runners[runners.length - 1].x, post));
     // a phone frames the leaders closely; a wide screen can afford the whole field
     const narrow = this.w < 640;
     const viewMetres = narrow ? Math.max(34, Math.min(90, spread * 1.1)) : Math.max(70, Math.min(170, spread * 1.6));

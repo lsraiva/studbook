@@ -1912,6 +1912,12 @@
       .rs-energy i { position: absolute; inset: 0 auto 0 0; width: 100%; border-radius: inherit; background: linear-gradient(90deg, rgb(120, 190, 130), rgb(215, 190, 110)); transition: width 240ms linear; }
       .rs-energy.low i { background: linear-gradient(90deg, rgb(200, 90, 80), rgb(230, 150, 90)); }
       .rs-energy span { position: relative; z-index: 1; display: block; text-align: center; font-size: 0.68rem; line-height: 1.15rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-0); font-weight: 700; }
+      .rs-ride-choose { display: flex; gap: 0.35rem; align-items: center; justify-content: center; flex-wrap: wrap; }
+      .rs-ride-choose-label { font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+      .rs-ride-pick { min-height: 36px; padding: 0.2rem 0.7rem; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--cream); font-size: 0.85rem; }
+      .rs-ride-pick[aria-pressed="true"] { border-color: var(--brass); color: var(--brass); font-weight: 700; }
+      .rs-ride-choose.locked .rs-ride-pick { opacity: 0.55; }
+      .rs-ride-choose.locked .rs-ride-pick[aria-pressed="true"] { opacity: 1; }
       .rs-ride-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1.25fr 1fr; gap: 0.35rem; }
       .rs-order {
         position: relative;
