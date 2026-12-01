@@ -1,6 +1,6 @@
 # Release 0.76.0 — the month's prize gives back what was burned
 
-State: **not deployed** (branch `feat/ratio-and-decisions-20261201`).
+State: **deployed** 2026-12-01 to `studbook-luann` (gru), revision `bbcad45d5ed27e386e867e0c553e418a0c669d61`. Pre-deploy backup `20261201T010210Z` (SHA256 `35ed17b2…c127`, matched on the machine), restore tested: 24 accounts, 808 horses, 0 problems. That backup shows the first month ever closed: November 2026 was closed by 0.75 one second after midnight UTC with 1,647 burned and nobody on the table, so its pool was 0 and nothing was emitted. After the deploy: 20,000 minted, 0 emitted, 1,667 burned, audit true; December is being played at the new ratio.
 
 A one-number change to 0.73, by the owner's decision of 2026-11-30, and the record of the decisions that open stage 3.
 
