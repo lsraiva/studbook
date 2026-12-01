@@ -1,6 +1,6 @@
 # Release 0.77.0 — the camera stays with your horse, and you choose which one to ride
 
-State: **not deployed** (branch `feat/ride-camera-20261201`).
+State: **deployed** 2026-12-01 to `studbook-luann` (gru), revision `a1f6bdc7a7c257dc4cf6403d8409f3daff873dc6`. Pre-deploy backup `20261201T202419Z` (SHA256 `02513d9e…d436`, matched on the machine), restore tested: 24 accounts, 812 horses, 0 problems. After the deploy the world is as it was before it (20,000 minted, 0 emitted, 1,672 burned, audit true) and the race modules served carry the new camera and the chooser. Not yet played by a person in production.
 
 Two things the owner asked for on 2026-12-01, both in the race screen. No rule of the game changes: the race that is run, its result and what it pays are exactly as before.
 
