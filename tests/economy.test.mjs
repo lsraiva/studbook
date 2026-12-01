@@ -5,7 +5,7 @@
  *
  *   node tests/economy.test.mjs
  */
-import { month, haras, lease, WEEKS_PER_MONTH } from "../tools/economy-sim.mjs";
+import { month, haras, lease, genesis, genesisFor, GENESIS_ALL, CASES, WEEKS_PER_MONTH } from "../tools/economy-sim.mjs";
 import * as League from "../server/league.mjs";
 import * as World from "../server/world.mjs";
 
@@ -42,6 +42,25 @@ for (const input of [{ players: 30 }, { players: 400, divisions: true }, { playe
   ok("a rider of average skill wins one race in eight", near(even.winRate, 1 / 8, 0.01));
   ok("...and loses on a leased horse when she pays the whole fee for half the prize", even.rider < -25 && even.owner > 15);
   ok("splitting the fee as the prize is split leaves both sides the same", near(lease({ skill: 1, share: 50, feeSplit: true }).rider, lease({ skill: 1, share: 50, feeSplit: true }).owner, 0.01));
+}
+
+{
+  // the lineage royalty (proposed)
+  for (const input of [{}, { equalShare: 0 }, { equalShare: 1 }, { byPrice: true }, { sold: 240, players: 300 }]) {
+    const g = genesis(input);
+    ok(`every dollar of the royalty reaches a founder (${JSON.stringify(input)})`, near(g.paidMonthUsd, g.poolMonthUsd, 0.01), `${g.paidMonthUsd} vs ${g.poolMonthUsd}`);
+  }
+  const base = genesis({ players: 1000, starts: 0.5, descended: 0.8 });
+  ok("the royalty is 5% of the entry fees of horses that descend from genesis stock", near(base.poolMonthUsd, 1000 * 2 * 0.5 * 30 * League.ENTRY_FEE * 0.8 * 0.05 * 0.01, 0.01) && near(base.treasuryGivesUp, 0.4, 0.001));
+  ok("no league, or no descendants: no royalty", genesis({ players: 0 }).poolMonthUsd === 0 && genesis({ descended: 0 }).poolMonthUsd === 0);
+  const small = genesis({ players: 500, sold: genesisFor(500) }), big = genesis({ players: 2000, sold: genesisFor(2000) });
+  ok("when the sale follows the league, the average return does not depend on its size", near(small.all.meanYield, big.all.meanYield, 0.01), `${small.all.meanYield} vs ${big.all.meanYield}`);
+  ok("selling every genesis horse to a small league dilutes it", genesis({ players: 500, sold: GENESIS_ALL }).all.meanYield < small.all.meanYield / 2);
+  const flat = genesis({ equalShare: 1 }), lines = genesis({ equalShare: 0 });
+  ok("shared equally, every horse gets the same; by line alone, a few get most of it", near(flat.byRarity["comum"].bestUsd, flat.byRarity["comum"].p10Usd, 0.001) && lines.byRarity["comum"].bestUsd > 5 * lines.byRarity["comum"].medianUsd);
+  const quotas = genesis({ byPrice: true, equalShare: 1 });
+  ok("by quotas, the shared part returns the same on every price", near(quotas.byRarity["comum"].meanYield, quotas.byRarity["lendário"].meanYield, 0.001));
+  ok("the three cases are ordered", CASES.conservador.players < CASES.base.players && CASES.base.players < CASES.otimista.players && haras({ rent: CASES.conservador.rent, occupancy: CASES.conservador.occupancy }).usd < haras({ rent: CASES.base.rent, occupancy: CASES.base.occupancy }).usd);
 }
 
 console.log(bad ? `\n${bad} economy case(s) failed.` : "\neconomy cases passed.");

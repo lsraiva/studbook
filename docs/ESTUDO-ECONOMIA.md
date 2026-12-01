@@ -17,7 +17,7 @@ Todas as tabelas saem de `tools/economy-sim.mjs` (`node tools/economy-sim.mjs`),
 | **Quem arrenda um cavalo** | mau negócio: com habilidade média, perde 30 de cada 50 $STUD de inscrição | perto do zero a zero; positivo para quem monta bem |
 | **Dono de haras** | retorno muito alto no papel (127% ao ano a 75% de ocupação), mas 7% de ocupação se todos os haras forem vendidos para 200 jogadores | 40 a 60% ao ano a 75% de ocupação, com a ocupação protegida por regra |
 | **Comprador de haras médio ou grande** | paga 2 e 4 vezes mais por baia que o pequeno, sem renda a mais | preço por baia alinhado, ou venda adiada até existir a renda extra |
-| **Comprador de cavalo gênese** | fraco: paga US$ 25 a 150 por algo que o jogo gratuito entrega por US$ 1 de registro | precisa de uma vantagem que hoje não existe (seção 6) |
+| **Comprador de cavalo gênese** | fraco: paga US$ 25 a 150 por algo que o jogo gratuito entrega por US$ 1 de registro | com o royalty de linhagem da seção 10: cerca de 16 a 20% ao ano no caso base, 4 a 6% no conservador |
 | **Detentor do token** | fraco: o uso do jogo sustenta um preço cerca de 30 vezes menor que a referência de US$ 0,01 com 5.000 jogadores | depende de uma decisão de captura de valor que ainda não foi tomada (seção 7) |
 | **Empresa** | US$ 274 mil de venda primária, uma vez; recorrente de US$ 2 a 4 por jogador da Liga por mês | igual; a tabela anterior de US$ 7,54 por jogador era inviável (seção 8) |
 
@@ -255,7 +255,7 @@ O documento do projeto estimou US$ 7,54 de receita recorrente por jogador supond
 | 4 | **Prêmio do mês para todos que pontuaram**, na proporção dos pontos, em vez de 10 haras; e subir o teto de teste para que ele não trave aos 33 jogadores | jogador médio; reduz o incentivo a várias contas | pequeno |
 | 5 | **Menos reuniões enquanto há poucos jogadores, e divisões quando houver muitos:** o número de corridas acompanha as inscrições | jogador (campos cheios) e empresa (capacidade) | médio |
 | 6 | **Carreira do cavalo em largadas** (48), como proposto: o registro cai de 8% para 2% do gasto do jogador, e a baia paga deixa de se perder | jogador e investidor (inquilino que fica) | médio; mexe no motor |
-| 7 | **Dar ao gênese uma vantagem real** antes de vendê-lo: ascendência exigida para entrar na Liga, ou registro caro para quem não descende de gênese | comprador de gênese | regra de registro |
+| 7 | **Dar ao gênese uma renda real** antes de vendê-lo: o royalty de linhagem da seção 10, pago da parte da tesouraria, e a venda de gênese acompanhando a Liga como a de haras | comprador de gênese | médio; a empresa abre mão de cerca de um quinto da receita recorrente |
 | 8 | **Não vender haras médio e grande** até existir a renda que os diferencia, ou alinhar o preço por baia (US$ 300 e US$ 600) | investidor | decisão de venda |
 | 9 | **Escolher o mecanismo de captura de valor do token** antes de qualquer venda de token | detentor do token | decisão, depois contrato |
 | 10 | **Coberturas escassas:** uma a cada cinco largadas, teto de duas por mês, em vez de cinco | criador e comprador de gênese | na fase B |
@@ -264,7 +264,87 @@ As recomendações 1, 2, 3 e 4 são baratas e mudam o veredito de três particip
 
 ---
 
-## 10. O que o modelo não sabe
+## 10. Os números para o comprador: três cenários
+
+Esta seção responde a um pedido do dono: os números precisam convencer quem compra haras e quem compra gênese. A resposta honesta a isso não é apresentar melhor os números de hoje, e sim mudar o desenho até os números verdadeiros serem bons, e mostrá-los com o cenário ruim ao lado do bom. Um comprador que vê só o cenário otimista desconfia; um que vê os três, e a regra que o protege no pior, tem motivo para acreditar no do meio.
+
+Os três casos são premissas sobre jogadores, não previsões:
+
+| Caso | Jogadores da Liga | Largadas por cavalo por dia | Ocupação dos haras | Aluguel por semana | Cavalos da Liga que descendem de gênese |
+|---|---|---|---|---|---|
+| Conservador | 300 | 0,25 | 40% | US$ 0,30 | 50% |
+| Base | 1.000 | 0,5 | 75% | US$ 0,50 | 80% |
+| Otimista | 3.000 | 1 | 95% | US$ 0,80 | 95% |
+
+### Haras pequeno (US$ 150, 6 baias)
+
+| Caso | Venda de haras | Ocupação | Renda por mês | Retorno ao ano | Meses para se pagar |
+|---|---|---|---|---|---|
+| Conservador | acompanha a ocupação | 40% | US$ 2,56 | 20% | 59 |
+| Conservador | todos os 680 vendidos | 11% | US$ 0,70 | 6% | 216 |
+| Base | acompanha a ocupação | 75% | US$ 7,59 | 61% | 20 |
+| Base | todos os 680 vendidos | 36% | US$ 3,67 | 29% | 41 |
+| Otimista | acompanha a ocupação | 95% | US$ 14,80 | 118% | 10 |
+| Otimista | todos os 680 vendidos | 100% | US$ 15,58 | 125% | 10 |
+
+O que se pode dizer a um comprador, com base nisso: **no caso do meio o haras se paga em menos de dois anos; no caso ruim, em cinco, desde que a venda acompanhe a ocupação.** Sem a regra, o caso ruim são 18 anos. A regra de venda é o argumento, mais do que o retorno.
+
+### Gênese, com um royalty de linhagem (proposto; não existe hoje)
+
+**A regra:** 5% de cada inscrição na Liga de um cavalo que descende de gênese vai para os donos de gênese. Sai da parte da tesouraria (10% da inscrição hoje), então o jogador não paga nada a mais. Metade é repartida entre todos os gênese vendidos, por cotas proporcionais ao preço pago; a outra metade vai por linhagem, para os fundadores cujas linhas os criadores mais usam.
+
+Retorno do comprador típico (a mediana, não a média), com a venda de gênese acompanhando a Liga, um gênese para cada 2,5 cavalos registrados:
+
+| Caso | Gênese vendidos | Fundo por mês | Comum (US$ 25) | Raro (US$ 60) | Lendário (US$ 150) |
+|---|---|---|---|---|---|
+| Conservador | 240 | US$ 56 | US$ 1,62 ao ano · 6% | US$ 3,18 · 5% | US$ 6,59 · 4% |
+| Base | 799 | US$ 600 | US$ 5,12 · 20% | US$ 9,79 · 16% | US$ 24,42 · 16% |
+| Otimista | 2.400 | US$ 4.275 | US$ 11,96 · 48% | US$ 23,21 · 39% | US$ 55,18 · 37% |
+
+Três coisas que a tabela não mostra e o comprador precisa saber:
+
+- **Sem a regra de venda, dilui.** Com os 2.400 vendidos no caso base, o retorno médio cai de 21% para 7% ao ano; no conservador, para 1%.
+- **A metade por linhagem é desigual por natureza.** No caso base, o melhor lendário recebe US$ 290 por ano, o lendário típico US$ 24 e um em cada dez menos de US$ 20. É o que dá ao gênese o lado de aposta; a metade repartida por cotas é o que garante um piso a todos.
+- **A raridade só se justifica com as cotas.** Repartindo igual por cavalo, o comum rende 28% e o lendário 9%, porque pagou seis vezes mais pela mesma parte. Com cotas proporcionais ao preço, os três ficam entre 16 e 20%.
+
+Como a parte fixa é repartida decide quem o gênese atende:
+
+| Parte repartida entre todos | Comum típico | Melhor comum, por ano | Lendário típico | Melhor lendário, por ano | Comuns que se pagam em 5 anos |
+|---|---|---|---|---|---|
+| 0% (tudo por linhagem) | 20% | US$ 68 | 11% | US$ 548 | 49% |
+| 50% | 28% | US$ 39 | 9% | US$ 278 | 100% |
+| 100% (tudo igual) | 36% | US$ 9 | 6% | US$ 9 | 100% |
+
+(Esta tabela reparte a parte fixa igual por cavalo, para isolar o efeito; com cotas os números do lendário sobem como na tabela anterior.)
+
+### O que o royalty custa à empresa
+
+Caso base, 1.000 jogadores:
+
+| Royalty | Fundo por mês | Retorno médio do gênese | Receita recorrente da empresa | Depois do royalty | Abre mão de |
+|---|---|---|---|---|---|
+| 3% | US$ 360 | 13% | US$ 2.756 | US$ 2.396 | 13% |
+| 5% | US$ 600 | 21% | US$ 2.756 | US$ 2.156 | 22% |
+| 8% | US$ 960 | 34% | US$ 2.756 | US$ 1.796 | 35% |
+
+A venda de gênese rende à empresa US$ 82 mil (80% de US$ 102 mil) uma vez; o royalty de 5% custa US$ 7 mil por ano com 1.000 jogadores e cresce com a base. É trocar receita recorrente por um ativo que se vende.
+
+### O que continua sendo premissa
+
+- **A fração de cavalos da Liga que descende de gênese** (50, 80 e 95% nos três casos) é o número menos conhecido. Se os jogadores preferirem registrar cavalos do jogo gratuito sem sangue gênese, o fundo encolhe na mesma proporção. Nada no desenho obriga a usar gênese; o royalty só paga quando os criadores escolhem essas linhas.
+- **Como as linhagens se concentram.** Supus que cavalos melhores têm mais chance de fundar linhas populares, e que linhas de garanhão concentram mais que linhas de égua. O jogo de verdade pode concentrar mais ou menos.
+- **Tudo depende de haver Liga.** Com os 24 jogadores de hoje, o fundo é de centavos.
+
+### Como apresentar isso a um comprador
+
+- Mostrar os três casos, com as premissas de cada um na mesma página.
+- Mostrar a mediana, não a média nem o melhor caso.
+- Publicar as duas regras de venda (haras por ocupação, gênese por cavalos registrados) como compromisso, porque são elas que sustentam o caso conservador.
+- Não escrever "rende X% ao ano" sem "se" na frente. O retorno é do aluguel e do royalty pagos por jogadores que ainda precisam chegar.
+
+---
+
+## 11. O que o modelo não sabe
 
 - **Quantos jogadores virão e quanto ficam.** Hoje há 24 contas, 4 com token de teste. Tudo acima depende de uma base que ainda não existe; esse continua sendo o maior risco.
 - **Quanto a montaria muda o resultado.** Define se 4% ou 18% dos jogadores terminam no positivo.
@@ -273,6 +353,6 @@ As recomendações 1, 2, 3 e 4 são baratas e mudam o veredito de três particip
 - **O preço do token.** O modelo trabalha em dólar justamente porque as taxas são em dólar; ele não diz quanto o token vale, só quanto o uso sustenta.
 - **Custos da empresa**, que não entram em nenhuma conta aqui.
 
-## 11. O estado real, para comparar
+## 12. O estado real, para comparar
 
 Produção, 1 de dezembro de 2026, token de teste: 24 contas, 4 com token; 20.000 $STUD distribuídos pela torneira, 1.667 queimados, nenhum emitido; 1 haras comprado; 2.582 $STUD gastos em baias, 1.200 em registros, 1.314 em cuidado na cruza, 300 em certificados e 150 em inscrições; 1 reunião disputada e 24 canceladas; nenhum ponto marcado; novembro fechou com prêmio zero.

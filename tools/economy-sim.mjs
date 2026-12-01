@@ -178,6 +178,76 @@ export function lease({ humans = 8, subsidy = 0, skill = 1, house = 1, share = 5
   return { expectedPrize, rider: (expectedPrize * share) / 100 - fee, owner: (expectedPrize * (100 - share)) / 100 - (League.ENTRY_FEE - fee), winRate: places[0] / runs };
 }
 
+/** The genesis horses of the plan: how many of each rarity, and their price. */
+export const GENESIS = Object.freeze([
+  { rarity: "comum", count: 1600, priceUsd: 25, quality: 0 },
+  { rarity: "raro", count: 640, priceUsd: 60, quality: 1 },
+  { rarity: "lendário", count: 160, priceUsd: 150, quality: 2 },
+]);
+export const GENESIS_ALL = GENESIS.reduce((n, g) => n + g.count, 0);
+
+/**
+ * A lineage royalty (proposed, not built): a share of every league entry of a horse that descends
+ * from genesis stock goes to founders, out of the treasury's part of the fee.
+ *   players, horses, starts   as in month(): they give the entry fees of a month
+ *   descended     share of the league's horses that descend from a genesis horse
+ *   royalty       share of the entry fee that is the royalty (the treasury takes 10% today)
+ *   sold          genesis horses in owners' hands (all rarities in the plan's proportions)
+ *   equalShare    part of the royalty shared by every genesis horse sold (equally, or in proportion
+ *                 to the price paid when `byPrice` is set: quotas); the rest goes by line: half to the founders of sire lines, half to the founders of dam lines
+ *   sireSkew, damSkew   how unequal the lines are (0 = every founder the same; 1 = the 2nd most
+ *                 used founder has half the descendants of the 1st, the 3rd a third, ...).
+ *                 Mares are capped at eight foals, so dam lines are flatter than sire lines.
+ * Better stock is assumed likelier to found a popular line: a founder's rank comes from its
+ * rarity's quality plus chance. That is an assumption, like every number of behaviour here.
+ */
+export function genesis(input = {}) {
+  const p = { players: 1000, horses: 2, starts: 0.5, days: 30, descended: 0.8, royalty: 0.05, sold: GENESIS_ALL, equalShare: 0.5, byPrice: false, sireSkew: 1, damSkew: 0.5, seed: 5, ...input };
+  const rand = rng(p.seed);
+  const feesMonth = p.players * p.horses * p.starts * p.days * League.ENTRY_FEE;
+  const pool = feesMonth * p.descended * p.royalty; // $STUD a month
+  const founders = [];
+  for (const kind of GENESIS) {
+    const n = Math.round((p.sold * kind.count) / GENESIS_ALL);
+    for (let i = 0; i < n; i += 1) founders.push({ rarity: kind.rarity, priceUsd: kind.priceUsd, male: i % 2 === 0, rank: kind.quality + normal(rand), income: 0 });
+  }
+  const quota = (f) => (p.byPrice ? f.priceUsd : 1);
+  const quotas = founders.reduce((n, f) => n + quota(f), 0);
+  for (const f of founders) f.income += quotas ? (pool * p.equalShare * quota(f)) / quotas : 0;
+  for (const [male, skew] of [[true, p.sireSkew], [false, p.damSkew]]) {
+    const line = founders.filter((f) => f.male === male).sort((a, b) => b.rank - a.rank);
+    const weights = line.map((_, i) => 1 / Math.pow(i + 1, skew));
+    const total = weights.reduce((n, w) => n + w, 0);
+    line.forEach((f, i) => { f.income += total ? ((pool * (1 - p.equalShare)) / 2) * (weights[i] / total) : 0; });
+  }
+  const yearUsd = (f) => f.income * 12 * USD;
+  const summary = (rows) => {
+    if (!rows.length) return null;
+    const sorted = rows.map(yearUsd).sort((a, b) => a - b);
+    const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+    const price = rows[0].priceUsd;
+    const mean = sorted.reduce((n, v) => n + v, 0) / sorted.length;
+    return { count: rows.length, priceUsd: price, meanUsd: mean, medianUsd: at(0.5), p10Usd: at(0.1), p90Usd: at(0.9), bestUsd: sorted[sorted.length - 1], meanYield: mean / price, medianYield: at(0.5) / price, p10Yield: at(0.1) / price, payingBack5Years: sorted.filter((v) => v * 5 >= price).length / sorted.length };
+  };
+  const paid = founders.reduce((n, f) => n + f.income, 0);
+  const cost = founders.reduce((n, f) => n + f.priceUsd, 0);
+  return {
+    input: p, poolMonthUsd: pool * USD, paidMonthUsd: paid * USD, sold: founders.length,
+    treasuryGivesUp: p.royalty * p.descended / League.FEE_SPLIT.treasury, // of what it takes from entry fees
+    all: { meanUsd: founders.length ? (paid * 12 * USD) / founders.length : 0, meanYield: cost ? (paid * 12 * USD) / cost : 0 },
+    byRarity: Object.fromEntries(GENESIS.map((kind) => [kind.rarity, summary(founders.filter((f) => f.rarity === kind.rarity))])),
+  };
+}
+
+/** The three cases shown to a buyer. Every one is an assumption about players, not a forecast. */
+export const CASES = Object.freeze({
+  conservador: { players: 300, starts: 0.25, occupancy: 0.4, rent: 30, descended: 0.5 },
+  base: { players: 1000, starts: 0.5, occupancy: 0.75, rent: 50, descended: 0.8 },
+  otimista: { players: 3000, starts: 1, occupancy: 0.95, rent: 80, descended: 0.95 },
+});
+/** Genesis horses sold when the sale follows the league: one for every `per` league horses. */
+export const genesisFor = (players, horses = 2, per = 2.5) => Math.min(GENESIS_ALL, Math.round((players * horses) / per));
+
 const usd = (stud) => `US$ ${(stud * USD).toFixed(2)}`;
 const pct = (v) => `${(v * 100).toFixed(0)}%`;
 
@@ -257,6 +327,45 @@ function report() {
     const circulating = 150_000_000;                      // sale 100M + community 50M at launch, before any unlock
     const burnedUsd = r.flows.burned * USD * scale;
     return { players, spentMonthUsd: Math.round(spentUsd), floatUsd: Math.round(floatUsd), priceIfOnlyUse: (floatUsd / circulating).toFixed(5), burnedMonthUsd: Math.round(burnedUsd), capMonthStud: 3_750_000, burnedStudAtAnchor: Math.round(burnedUsd / USD), capBinds: burnedUsd / USD > 3_750_000 };
+  });
+  // 14. the haras a buyer is shown: three cases, with the rule that the sale follows occupancy and without it
+  const allStallsSold = 5520;
+  out.harasCases = Object.entries(CASES).flatMap(([name, c]) => {
+    const horses = c.players * 2;
+    const unruled = Math.min(1, horses / allStallsSold);
+    return [["venda acompanha a ocupação", c.occupancy], ["todos os 680 vendidos", unruled]].map(([sale, occupancy]) => {
+      const h = haras({ rent: c.rent, occupancy });
+      return { caso: name, venda: sale, jogadores: c.players, aluguelUsdSemana: (c.rent * USD).toFixed(2), ocupacao: pct(occupancy), rendaMesUsd: h.usd.toFixed(2), retornoAno: pct(h.yearlyReturn), mesesParaSePagar: Number.isFinite(h.paybackMonths) ? +h.paybackMonths.toFixed(0) : "nunca" };
+    });
+  });
+  // 15. the genesis horse with a lineage royalty of 5% of entry fees, half shared equally, half by line
+  out.genesisCases = Object.entries(CASES).flatMap(([name, c]) => [["venda acompanha a Liga", genesisFor(c.players)], ["todos os 2.400 vendidos", GENESIS_ALL]].map(([sale, sold]) => {
+    const g = genesis({ players: c.players, starts: c.starts, descended: c.descended, sold });
+    return { caso: name, venda: sale, vendidos: g.sold, fundoMesUsd: g.poolMonthUsd.toFixed(0), mediaAnoUsd: g.all.meanUsd.toFixed(2), retornoMedio: pct(g.all.meanYield), comumMediana: pct(g.byRarity["comum"].medianYield), raroMediana: pct(g.byRarity["raro"].medianYield), lendarioMediana: pct(g.byRarity["lendário"].medianYield) };
+  }));
+  // 16. the same royalty, base case, by rarity: what the typical buyer gets, not the average
+  const baseGenesis = genesis({ ...CASES.base, sold: genesisFor(CASES.base.players) });
+  out.genesisByRarity = Object.entries(baseGenesis.byRarity).map(([rarity, r]) => ({ raridade: rarity, vendidos: r.count, precoUsd: r.priceUsd, p10AnoUsd: r.p10Usd.toFixed(2), medianaAnoUsd: r.medianUsd.toFixed(2), mediaAnoUsd: r.meanUsd.toFixed(2), p90AnoUsd: r.p90Usd.toFixed(2), melhorAnoUsd: r.bestUsd.toFixed(2), retornoMediana: pct(r.medianYield), retornoMedia: pct(r.meanYield), sePagamEm5Anos: pct(r.payingBack5Years) }));
+  // 17. how the royalty is shared decides whether the typical buyer sees any of it
+  out.genesisSharing = [0, 0.5, 1].map((equalShare) => {
+    const g = genesis({ ...CASES.base, sold: genesisFor(CASES.base.players), equalShare });
+    return { parteIgual: pct(equalShare), comumMediana: pct(g.byRarity["comum"].medianYield), comumMelhorUsd: g.byRarity["comum"].bestUsd.toFixed(2), lendarioMediana: pct(g.byRarity["lendário"].medianYield), lendarioMelhorUsd: g.byRarity["lendário"].bestUsd.toFixed(2), comumSePaga5Anos: pct(g.byRarity["comum"].payingBack5Years), lendarioSePaga5Anos: pct(g.byRarity["lendário"].payingBack5Years) };
+  });
+  // 17b. the shared part by quotas: a horse's share follows the price paid for it
+  out.genesisQuotas = [false, true].flatMap((byPrice) => {
+    const g = genesis({ ...CASES.base, sold: genesisFor(CASES.base.players), byPrice });
+    return Object.entries(g.byRarity).map(([rarity, r]) => ({ parteIgual: byPrice ? "por cotas (proporcional ao preço)" : "igual por cavalo", raridade: rarity, precoUsd: r.priceUsd, medianaAnoUsd: r.medianUsd.toFixed(2), retornoMediana: pct(r.medianYield), retornoMedia: pct(r.meanYield), p10: pct(r.p10Yield), sePagamEm5Anos: pct(r.payingBack5Years) }));
+  });
+  out.genesisQuotaCases = Object.entries(CASES).map(([name, c]) => {
+    const g = genesis({ players: c.players, starts: c.starts, descended: c.descended, sold: genesisFor(c.players), byPrice: true });
+    return { caso: name, jogadores: c.players, vendidos: g.sold, fundoMesUsd: g.poolMonthUsd.toFixed(0), comumMediana: pct(g.byRarity["comum"].medianYield), raroMediana: pct(g.byRarity["raro"].medianYield), lendarioMediana: pct(g.byRarity["lendário"].medianYield), comumAnoUsd: g.byRarity["comum"].medianUsd.toFixed(2), raroAnoUsd: g.byRarity["raro"].medianUsd.toFixed(2), lendarioAnoUsd: g.byRarity["lendário"].medianUsd.toFixed(2) };
+  });
+  // 18. what the royalty costs the company, and the size of the royalty against the price of rarity
+  out.genesisCost = [0.03, 0.05, 0.08].map((royalty) => {
+    const g = genesis({ ...CASES.base, sold: genesisFor(CASES.base.players), royalty });
+    const m = month({ players: CASES.base.players, starts: CASES.base.starts, divisions: true, pool: 1000, monthRule: "all", cap: 1e12, rent: CASES.base.rent });
+    const treasury = m.flows.treasury * USD;
+    return { royalty: pct(royalty), fundoMesUsd: g.poolMonthUsd.toFixed(0), retornoMedio: pct(g.all.meanYield), comumMediana: pct(g.byRarity["comum"].medianYield), tesourariaMesUsd: treasury.toFixed(0), tesourariaDepoisUsd: (treasury - g.poolMonthUsd).toFixed(0), abreMao: pct(g.poolMonthUsd / treasury) };
   });
   return out;
 }
