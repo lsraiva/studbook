@@ -193,7 +193,7 @@ Oferta fixa de **1 bilhão**, cunhada uma vez.
 |---|---|---|---|---|---|
 | Milhões de $STUD | 45 | 75 | 75 | 60 | 45 |
 
-**Trava:** a liga de cada mês distribui o menor valor entre o teto do cronograma e **1,5 vez o que foi queimado no mês anterior**. Se ninguém gasta, quase nada é emitido. O que não sai volta para a bolsa.
+**Trava:** a liga de cada mês distribui o menor valor entre o teto do cronograma e **o que foi queimado naquele mês** (razão 1,0; decisão do dono em 30/11/2026, antes 1,5, que deixava queima ÷ emissão em 0,67 por construção). Se ninguém gasta, quase nada é emitido. O que não sai volta para a bolsa.
 
 ### Onde o token é queimado
 
@@ -364,15 +364,26 @@ Acompanhar desde já (o painel do operador já mostra os quatro primeiros):
 
 ## 12. Decisões que dependem de você
 
-| # | Decisão | Minha proposta |
+**Decididas em 30/11/2026** (base para os contratos na rede de teste; preços e datas continuam em aberto):
+
+| # | Decisão | O que ficou |
 |---|---|---|
-| 1 | Oferta e preço de gênese e haras | as tabelas das seções 3 e 4 |
-| 2 | Distribuição do token | a tabela da seção 6 |
-| 3 | Taxas em dólar ou em quantidade fixa de token | em dólar, pagas em $STUD |
-| 4 | Há apoiadores ou venda privada do token? | definir com o parecer |
-| 5 | Quem audita e com que orçamento | cotar quando os contratos estiverem na rede de teste |
-| 6 | Provedor de e-mail e banco de dados | contratar para fechar a Etapa 1 |
-| 7 | Quando ligar a Liga de teste em produção | junto com a 0.70 |
-| 8 | Moeda da venda primária | USDC e Pix |
-| 9 | Nível de verificação de conta para sacar | e-mail e telefone; documento acima de um valor |
-| 10 | Uso comercial da arte da Higgsfield como mídia de NFT | confirmar nos termos do seu plano |
+| 1 | Oferta de gênese e de haras | 2.400 gênese em três raridades; haras 500 pequenos, 150 médios, 30 grandes. Preços ficam para a Etapa 4 |
+| 2 | Distribuição do token | a tabela da seção 6 (30 / 20 / 15 / 15 / 10 / 5 / 5), com os prazos de liberação dela |
+| 3 | Taxas em dólar ou em quantidade fixa de token | em dólar, pagas em $STUD pela cotação |
+| 7 | Quando ligar a Liga de teste em produção | ligada na 0.70 |
+| 8 | Rede e moeda da venda primária | Polygon, USDC e Pix |
+| 11 | Razão do prêmio do mês | 1,0 vez a queima do mês (era 1,5) |
+| 12 | Preparo de potro em $STUD | não oferecer: nada pago no token altera um cavalo |
+| 13 | Carteira que publica os contratos na rede de teste | criada e guardada pelo dono; a chave não passa pelo assistente nem pelo repositório |
+
+**Em aberto:**
+
+| # | Decisão | Minha proposta | Quando pesa |
+|---|---|---|---|
+| 4 | Há apoiadores ou venda privada do token? | definir com o parecer | Etapa 4 |
+| 5 | Quem audita e com que orçamento | cotar quando os contratos estiverem na rede de teste | Etapa 4 |
+| 6 | Provedor de e-mail e banco de dados | contratar para fechar a Etapa 1 | antes de qualquer saque |
+| 9 | Nível de verificação de conta para sacar | e-mail e telefone; documento acima de um valor | antes de qualquer saque |
+| 10 | Uso comercial da arte da Higgsfield como mídia de NFT | confirmar nos termos do seu plano | antes da rede principal |
+| 14 | Texto das páginas legais | conforme o parecer jurídico | antes de qualquer saque |

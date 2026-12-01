@@ -199,7 +199,7 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
 /* ---------- the month's prize ---------- */
 {
   const NOV = Date.UTC(2026, 10, 30, 12), DEC = Date.UTC(2026, 11, 1, 0, 0, 5), JAN = Date.UTC(2027, 0, 1, 0, 0, 5);
-  ok("the pool is 1.5 times the burn, never above the cap, never below nothing", League.monthPool(0) === 0 && League.monthPool(100) === 150 && League.monthPool(333) === 499 && League.monthPool(1_000_000) === League.MONTH_CAP && League.monthPool(-5) === 0);
+  ok("the pool is what was burned, never above the cap, never below nothing", League.MONTH_BURN_RATIO === 1 && League.monthPool(0) === 0 && League.monthPool(100) === 100 && League.monthPool(333) === 333 && League.monthPool(1_000_000) === League.MONTH_CAP && League.monthPool(-5) === 0);
   const shares = League.monthShares({ a: 30, b: 20, c: 10 }, 100);
   ok("the pool is shared in proportion to points, and rounding goes to the leader", shares.map((r) => r.amount).join() === "51,33,16" && shares.reduce((n, r) => n + r.amount, 0) === 100, JSON.stringify(shares));
   const crowd = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`u${String(i).padStart(2, "0")}`, 20 - i]));
@@ -221,6 +221,7 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
   const closed = League.closeMonth(w, DEC);
   const paid = closed.league.closed["2026-11"];
   ok("when the month turns, it is closed and its prize paid", paid.pool === pool && paid.burned === burned && closed.balances.ana - before.ana === paid.paid[0].amount && closed.balances.bia - before.bia === paid.paid[1].amount && closed.balances.cid - before.cid === paid.paid[2].amount, JSON.stringify(paid));
+  ok("under the cap the supply in circulation is what it was before anything was burned", World.supply(closed).circulating === World.supply(closed).minted - World.supply(closed).burned && World.supply(closed).emitted === World.supply(closed).burned);
   ok("the prize is emitted, and the token still adds up", World.supply(closed).emitted === pool && World.supply(closed).minted === World.supply(w).minted + pool && closed.balances.rewards === -pool && World.audit(closed).ok);
   ok("it is in each winner's books as the month's prize", closed.books.ana.monthPrize === paid.paid[0].amount && closed.books.rewards.emission === -pool);
   ok("the new month starts counting its own burn from nothing", closed.league.season.month === "2026-12" && League.burnedThisMonth(closed) === 0 && League.leagueView(closed, "ana", { now: DEC }).prize.pool === 0);
@@ -358,13 +359,13 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
     let disk = null;
     for (let i = 0; i < 60; i += 1) { disk = JSON.parse(await readFile(join(dataDir, "world.json"), "utf8")); if (disk.league?.closed?.[lastMonth]) break; await sleep(250); }
     const paid = disk.league?.closed?.[lastMonth];
-    ok("server: a month that ended while the server was away is closed at its first tick", Boolean(paid) && paid.pool === 600 && paid.burned === 400, JSON.stringify(paid ?? disk.league?.season));
-    ok("server: ...and paid in proportion to points", disk.balances["u-ana"] === World.FAUCET - 400 + 450 && disk.balances["u-bia"] === World.FAUCET + 150 && World.audit(disk).ok);
+    ok("server: a month that ended while the server was away is closed at its first tick", Boolean(paid) && paid.pool === 400 && paid.burned === 400, JSON.stringify(paid ?? disk.league?.season));
+    ok("server: ...and paid in proportion to points", disk.balances["u-ana"] === World.FAUCET - 400 + 300 && disk.balances["u-bia"] === World.FAUCET + 100 && World.audit(disk).ok);
     const metrics = (await (await fetch(`${base}/api/metrics`)).json()).world;
-    ok("server: the operator sees what was emitted", metrics.emitted === 600 && metrics.minted === 2 * World.FAUCET + 600 && metrics.audit === true, JSON.stringify(metrics));
+    ok("server: the operator sees what was emitted", metrics.emitted === 400 && metrics.minted === 2 * World.FAUCET + 400 && metrics.circulating === 2 * World.FAUCET && metrics.audit === true, JSON.stringify(metrics));
     const reg = await (await fetch(`${base}/api/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "mes@studbook.test", password: "correct horse battery" }) })).json();
     const seen = (await (await fetch(`${base}/api/world`, { headers: { authorization: `Bearer ${reg.token}` } })).json()).world;
-    ok("server: a player is shown the month's prize so far and last month's, with no account in it", seen.league.prize.cap === League.MONTH_CAP && seen.league.prize.pool === 0 && seen.league.last?.month === lastMonth && seen.league.last.pool === 600 && !/u-ana|u-bia/.test(JSON.stringify(seen)), JSON.stringify(seen.league.last));
+    ok("server: a player is shown the month's prize so far and last month's, with no account in it", seen.league.prize.cap === League.MONTH_CAP && seen.league.prize.pool === 0 && seen.league.last?.month === lastMonth && seen.league.last.pool === 400 && !/u-ana|u-bia/.test(JSON.stringify(seen)), JSON.stringify(seen.league.last));
   } catch (error) {
     ok("server: the month flow ran without an exception", false, error.stack ?? String(error));
   } finally {

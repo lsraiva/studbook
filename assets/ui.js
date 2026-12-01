@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.75.0";
-import { paintCoat } from "./coat-portrait.js?v=0.75.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.75.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.75.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.76.0";
+import { paintCoat } from "./coat-portrait.js?v=0.76.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.76.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.76.0";
 
 import {
   applyAction,
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.75.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.76.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2661,7 +2661,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.75.0");
+      module ??= await import("./registry-card.js?v=0.76.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2725,7 +2725,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.75.0");
+  recapModule ??= import("./recap.js?v=0.76.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2939,7 +2939,7 @@ function renderLeague(w) {
     (T.hall.length ? `<h4 class="trophy-hall-title">Últimos troféus da Liga</h4><ul class="trophy-list hall" id="trophies-hall" aria-label="Últimos troféus da Liga">${T.hall.map((t) => trophyRow(t, false)).join("")}</ul>` : "");
   const prize = P
     ? `<div class="month-prize" id="month-prize"><div><span class="world-eyebrow">Prêmio do mês, se fechasse agora</span><b>${esc(stud(P.pool))}</b></div>` +
-      `<p class="world-note">Fecha em <span class="countdown" data-closes="${P.endsAt}" role="timer">${remaining(P.endsAt)}</span>. O prêmio é ${String(P.ratio).replace(".", ",")} vez o que foi queimado no mês (${esc(stud(P.burned))} até agora), com teto de ${esc(stud(P.cap))}, dividido entre os ${nf(P.places)} primeiros haras da tabela na proporção dos pontos. É o único token novo que o jogo cria: mês sem uso não cria nada.</p></div>`
+      `<p class="world-note">Fecha em <span class="countdown" data-closes="${P.endsAt}" role="timer">${remaining(P.endsAt)}</span>. O prêmio é ${P.ratio === 1 ? "igual ao" : `${String(P.ratio).replace(".", ",")} vez o`} que foi queimado no mês (${esc(stud(P.burned))} até agora), com teto de ${esc(stud(P.cap))}, dividido entre os ${nf(P.places)} primeiros haras da tabela na proporção dos pontos. É o único token novo que o jogo cria: mês sem uso não cria nada.</p></div>`
     : "";
   const last = l.last
     ? `<div class="month-last"><h4>Prêmio de ${esc(monthName(l.last.month))}: ${esc(stud(l.last.pool))}</h4>` +
@@ -3649,7 +3649,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.75.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.76.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
