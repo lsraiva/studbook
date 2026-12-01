@@ -2,7 +2,7 @@
 pragma solidity 0.8.24;
 
 import {Test} from "forge-std/Test.sol";
-import {HorsePacked} from "../HorsePacked.sol";
+import {HorsePacked} from "./HorsePacked.sol";
 
 /// @notice The same vector tests/token.test.mjs asserts, so the two packers cannot drift.
 contract HorsePackedTest is Test {
