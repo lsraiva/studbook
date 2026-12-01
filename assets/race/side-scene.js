@@ -133,8 +133,15 @@ export class SideRaceScene extends RaceScene {
     // zoom to the race: frame the leader and the next two, closer on a phone; a straggler may
     // leave the picture (the order board still shows him) rather than shrink the whole field
     const post = this.data.distance;
-    const front = Math.min(leader.x, post + 6);
-    const chaser = runners[Math.min(2, runners.length - 1)];
+    // the camera stays with the player's horse when she has one in the race: it and what is just
+    // ahead of it are framed, and the leader too while he is near enough to fit
+    const focus = this.focusOf(runners);
+    const own = focus !== leader;
+    const place = runners.indexOf(focus);
+    const focusX = Math.min(focus.x, post + 6);
+    const reach = this.viewM === undefined ? 12 : this.viewM * 0.34;      // how far ahead of her horse the picture goes
+    const front = own ? Math.min(Math.min(leader.x, post + 6), focusX + reach) : Math.min(leader.x, post + 6);
+    const chaser = own ? runners[Math.min(place + 1, runners.length - 1)] : runners[Math.min(2, runners.length - 1)];
     const spread = Math.max(0, front - Math.min(chaser.x, post + 6));
     const want = narrow ? Math.min(24, Math.max(10, spread * 1.15 + 7)) : Math.min(44, Math.max(20, spread * 1.25 + 11));
     const dt = Math.max(0, this.t - (this.lastT ?? this.t));
