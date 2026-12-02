@@ -17,7 +17,7 @@
  *
  * Wins and months leave trophies (see TROPHIES below): marks only, they move no token.
  *
- * When a month ends, the top of its table shares the month's prize: see MONTH_CAP below.
+ * When a month ends, every stable on its table shares the month's prize: see MONTH_CAP below.
  *
  * A horse on lease (server/lease.mjs) is entered and ridden by its rider; its prize is split
  * between rider and owner at the share fixed at the entry, and the points are the rider's.
@@ -42,14 +42,15 @@ export const CLASSES = Object.freeze(["C", "B", "A"]);
 export const GOINGS = Object.freeze(["sprint", "mile", "classic", "flying", "yielding", "staying", "heavy"]);
 export const KEEP_RUN = 24;         // settled meetings kept for the record
 /**
- * The month's prize: the one place tokens are emitted for play. When a month ends, the stables
- * at the top of its table share a pool that is the SMALLER of a fixed cap and what was
+ * The month's prize: the one place tokens are emitted for play. When a month ends, every stable
+ * that scored in it shares a pool that is the SMALLER of a fixed cap and what was
  * burned in that month. So the emission follows the use of the game: a quiet month emits little,
  * no month emits more than the cap, and a month in which nothing was burned emits nothing.
  */
-export const MONTH_CAP = 10_000;    // test scale; the real schedule is in docs/MONETIZACAO-PROJETO.md
+export const MONTH_CAP = 500_000;   // test scale: not reached by fewer than some 1,500 players; the real schedule is in docs/MONETIZACAO-PROJETO.md
 export const MONTH_BURN_RATIO = 1;   // the prize gives back what the month burned and no more (owner's decision, 2026-11-30; it was 1.5 in 0.73)
-export const MONTH_PLACES = 10;     // stables that share the pool, in proportion to their points
+export const MONTH_PLACES = Infinity; // every stable that scored shares the pool, in proportion to its points (it was the first ten until 0.80)
+export const MONTH_PODIUM = 3;      // the first three keep the month's trophy
 export const KEEP_MONTHS = 12;
 /**
  * A horse's career in the League is counted in starts, not in the time of its owner's room: one
@@ -119,7 +120,15 @@ export function ensureMeetings(world, now, { every = HOUR / 4, closeBefore = 60_
 
 const meetingOfId = (world, id) => league(world).meetings.find((m) => m.id === id) ?? refuse("no such meeting", "meeting");
 
-/** Enter a registered horse in a meeting: the fee is held until the race is run. */
+/** Who paid an entry, and how much each: the entrant alone, or rider and owner of a leased horse. */
+const partsOf = (entry) => entry.parts ?? [{ userId: entry.userId, amount: entry.paid }];
+/** An entry's fee goes back to whoever paid it. */
+const refund = (world, entry) => { for (const part of partsOf(entry)) move(world, "stakes", part.userId, part.amount, "entry"); };
+
+/**
+ * Enter a registered horse in a meeting: the fee is held until the race is run.
+ * A leased horse's fee is shared as its prize will be: the rider pays her share of it, the owner the rest.
+ */
 export function enter(world, { userId, horseId, value, meetingId, now, left = null, away = true }) {
   const meeting = meetingOfId(world, meetingId);
   if (meeting.state !== "open" || now >= meeting.closesAt) refuse("entries for that meeting are closed", "closed");
@@ -140,8 +149,14 @@ export function enter(world, { userId, horseId, value, meetingId, now, left = nu
   if (meeting.entries.length >= MAX_ENTRIES) refuse("that meeting is full", "full");
   if (league(world).meetings.some((m) => (m.state === "open" || m.state === "posted") && m.entries.some((e) => e.horseId === horseId))) refuse("that horse is already entered in a meeting", "entered");
   const next = structuredClone(world);
-  move(next, userId, "stakes", ENTRY_FEE, "entry");
-  meetingOfId(next, meetingId).entries.push({ userId, horseId, horseName: stall.horseName, harasId: stall.harasId, paid: ENTRY_FEE, ...(leased ? { ownerId: stall.userId, share: leased.share } : {}) });
+  let parts = null;
+  if (leased) {
+    const riders = Math.ceil((ENTRY_FEE * leased.share) / 100);
+    parts = [{ userId, amount: riders }, { userId: stall.userId, amount: ENTRY_FEE - riders }];
+    if ((next.balances[stall.userId] ?? 0) < parts[1].amount) refuse("the owner of that horse cannot pay its part of the entry", "ownerMoney");
+    for (const part of parts) move(next, part.userId, "stakes", part.amount, "entry");
+  } else move(next, userId, "stakes", ENTRY_FEE, "entry");
+  meetingOfId(next, meetingId).entries.push({ userId, horseId, horseName: stall.horseName, harasId: stall.harasId, paid: ENTRY_FEE, ...(leased ? { ownerId: stall.userId, share: leased.share, parts } : {}) });
   return next;
 }
 
@@ -151,7 +166,7 @@ export function withdraw(world, { userId, meetingId, now }) {
   if (meeting.state !== "open" || now >= meeting.closesAt) refuse("entries for that meeting are closed", "closed");
   const entry = meeting.entries.find((e) => e.userId === userId) ?? refuse("you have no horse in that meeting", "entry");
   const next = structuredClone(world);
-  move(next, "stakes", userId, entry.paid, "entry");
+  refund(next, entry);
   const mine = meetingOfId(next, meetingId);
   mine.entries = mine.entries.filter((e) => e.userId !== userId);
   return next;
@@ -163,7 +178,7 @@ export function scratch(world, meetingId, userId) {
   const entry = meeting.entries.find((e) => e.userId === userId);
   if (!entry || meeting.state === "run" || meeting.state === "void") return world;
   const next = structuredClone(world);
-  move(next, "stakes", userId, entry.paid, "entry");
+  refund(next, entry);
   const mine = meetingOfId(next, meetingId);
   mine.entries = mine.entries.filter((e) => e.userId !== userId);
   return next;
@@ -213,7 +228,7 @@ export function callOff(world, meetingId) {
   if (meeting.state === "run" || meeting.state === "void") return world;
   const next = structuredClone(world);
   const mine = meetingOfId(next, meetingId);
-  for (const entry of mine.entries) move(next, "stakes", entry.userId, entry.paid, "entry");
+  for (const entry of mine.entries) refund(next, entry);
   mine.state = "void";
   return next;
 }
@@ -291,7 +306,7 @@ export function settle(world, meetingId, { order, hash = null, now }) {
 
 /** The pool a month would pay if it ended with this much burned in it. */
 export const monthPool = (burned) => Math.max(0, Math.min(MONTH_CAP, Math.floor(burned * MONTH_BURN_RATIO)));
-/** How a pool is shared: the first MONTH_PLACES of the table, in proportion to points; rounding goes to the leader. */
+/** How a pool is shared: every stable with points, in proportion to them; rounding goes to the leader. */
 export function monthShares(table, pool) {
   const top = Object.entries(table ?? {}).filter(([, points]) => points > 0).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, MONTH_PLACES);
   const total = top.reduce((n, [, points]) => n + points, 0);
@@ -329,7 +344,7 @@ export function closeMonth(world, now) {
     for (const row of paid) move(next, "rewards", row.userId, row.amount, "emission", "monthPrize");
     const emitted = paid.reduce((n, row) => n + row.amount, 0);
     // the first three of the table keep the month's trophy, whether or not there was a pool to share
-    ["monthChampion", "monthSecond", "monthThird"].forEach((kind, place) => { if (paid[place]) award(next, { kind, at: now, userId: paid[place].userId, month: season.month, points: paid[place].points }); });
+    ["monthChampion", "monthSecond", "monthThird"].slice(0, MONTH_PODIUM).forEach((kind, place) => { if (paid[place]) award(next, { kind, at: now, userId: paid[place].userId, month: season.month, points: paid[place].points }); });
     next.league.closed = { ...(next.league.closed ?? {}), [season.month]: { at: now, burned, pool: emitted, cap: MONTH_CAP, paid } };
     for (const old of Object.keys(next.league.closed).sort().slice(0, -KEEP_MONTHS)) delete next.league.closed[old];
     for (const old of Object.keys(next.league.points).sort().slice(0, -KEEP_MONTHS)) delete next.league.points[old];
@@ -392,8 +407,8 @@ export function leagueView(world, userId, { now, nameOf = () => null } = {}) {
     results: l.meetings.filter((m) => m.state === "run").slice(-6).reverse().map(card),
     month,
     // the month's prize so far: what the pool would be if the month ended now, and its rule
-    prize: { burned, pool, cap: MONTH_CAP, ratio: MONTH_BURN_RATIO, places: MONTH_PLACES, endsAt: Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1) },
-    last: last ? { month: lastMonth, burned: last.burned, pool: last.pool, paid: last.paid.map((row) => ({ stable: nameOf(row.userId) ?? "—", points: row.points, amount: row.amount, mine: row.userId === userId })) } : null,
+    prize: { burned, pool, cap: MONTH_CAP, ratio: MONTH_BURN_RATIO, places: Number.isFinite(MONTH_PLACES) ? MONTH_PLACES : null, endsAt: Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1) },
+    last: last ? { month: lastMonth, burned: last.burned, pool: last.pool, winners: last.paid.length, paid: last.paid.map((row, index) => ({ place: index + 1, stable: nameOf(row.userId) ?? "—", points: row.points, amount: row.amount, mine: row.userId === userId })).filter((row) => row.place <= 20 || row.mine) } : null,
     table: table.slice(0, 20),
     trophies: trophyView(world, userId, { nameOf }),
     record: Object.fromEntries(world.stalls.filter((s) => s.userId === userId).map((s) => [s.horseId, l.record[s.horseId] ?? { starts: 0, wins: 0, places: 0, earned: 0 }])),

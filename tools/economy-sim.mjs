@@ -132,7 +132,7 @@ export function month(input = {}) {
   // the month's prize
   const prizePool = Math.max(0, Math.min(p.cap, Math.floor(t.burned * p.ratio)));
   const ranked = [...points.keys()].filter((i) => points[i] > 0).sort((a, b) => points[b] - points[a]);
-  const paidTo = p.monthRule === "all" ? ranked : ranked.slice(0, League.MONTH_PLACES);
+  const paidTo = p.monthRule === "all" ? ranked : ranked.slice(0, 10); // the rule until 0.80, kept here so the study's comparison still runs
   const totalPoints = paidTo.reduce((n, i) => n + points[i], 0);
   const monthPrize = new Float64Array(p.players);
   if (totalPoints > 0) for (const i of paidTo) { monthPrize[i] = (prizePool * points[i]) / totalPoints; net[i] += monthPrize[i]; t.emitted += monthPrize[i]; }

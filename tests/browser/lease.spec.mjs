@@ -58,7 +58,7 @@ test('an owner offers a horse, a rider takes it and can enter it; the owner sees
   await mine.locator('#lease-offer input[name="share"]').fill('45');
   await mine.locator('#lease-offer button[type="submit"]').click();
   await expect(mine.locator('.lease-row').first()).toContainText('em oferta, aguardando quem monte');
-  await expect(mine.locator('.lease-row').first()).toContainText('45% do prêmio para quem monta, 55% para você');
+  await expect(mine.locator('.lease-row').first()).toContainText('45% do prêmio e da inscrição para quem monta, 55% para você');
   await expect(mine.locator('#lease-offer')).toHaveCount(0); // her only registered horse is now on offer
 
   // the rider finds it and takes it
@@ -71,7 +71,8 @@ test('an owner offers a horse, a rider takes it and can enter it; the owner sees
   await expect(lot).toContainText(/Classe [ABC]/);
   const balance = await panel.locator('#world-balance').innerText();
   await lot.locator('[data-lease-take]').click();
-  await expect(panel.locator('.lease-row.riding')).toContainText('sua parte: 45% do prêmio');
+  await expect(panel.locator('.lease-row.riding')).toContainText('sua parte: 45% do prêmio e da inscrição');
+  await expect(panel).toContainText('quem fica com 40% do prêmio paga 40% da inscrição');
   await expect(panel.locator('.lease-row.market')).toHaveCount(0);
   await expect(panel.locator('#world-balance')).toHaveText(balance); // taking a lease costs nothing
   // and the league now offers her that horse to enter, in the meeting of its class

@@ -80,7 +80,12 @@ function start() {
   // the rider enters, and the prize is split
   const before = { ana: w.balances.ana, bia: w.balances.bia };
   let e = League.enter(w, { userId: "bia", horseId: "a1", value: v, meetingId: m.id, now: T0 });
-  ok("the rider pays the entry fee", e.balances.bia === before.bia - League.ENTRY_FEE && e.balances.ana === before.ana && e.league.meetings[0].entries[0].ownerId === "ana" && e.league.meetings[0].entries[0].share === 40);
+  const fee = { rider: Math.ceil((League.ENTRY_FEE * 40) / 100), owner: League.ENTRY_FEE - Math.ceil((League.ENTRY_FEE * 40) / 100) };
+  ok("the entry fee is shared as the prize will be: 40% the rider, 60% the owner", fee.rider === 20 && fee.owner === 30 && e.balances.bia === before.bia - fee.rider && e.balances.ana === before.ana - fee.owner && e.balances.stakes === League.ENTRY_FEE && e.league.meetings[0].entries[0].ownerId === "ana" && e.league.meetings[0].entries[0].share === 40 && World.audit(e).ok);
+  ok("taken out before entries close, each side has its part back", JSON.stringify(League.withdraw(e, { userId: "bia", meetingId: m.id, now: T0 }).balances) === JSON.stringify({ ...w.balances, stakes: 0 }) || (League.withdraw(e, { userId: "bia", meetingId: m.id, now: T0 }).balances.bia === before.bia && League.withdraw(e, { userId: "bia", meetingId: m.id, now: T0 }).balances.ana === before.ana));
+  ok("...and so too if the meeting is called off", League.callOff(e, m.id).balances.bia === before.bia && League.callOff(e, m.id).balances.ana === before.ana && World.audit(League.callOff(e, m.id)).ok);
+  const broke = structuredClone(w); const drained = broke.balances.ana - 10; broke.balances.ana = 10; broke.balances.treasury = (broke.balances.treasury ?? 0) + drained; broke.books.ana.x = -drained; (broke.books.treasury ??= {}).x = drained;
+  ok("an owner who cannot pay her part stops the entry, and nothing is charged", refused(() => League.enter(broke, { userId: "bia", horseId: "a1", value: v, meetingId: m.id, now: T0 }), "ownerMoney"));
   ok("a lease cannot end while the horse is entered", refused(() => Lease.end(e, { userId: "ana", horseId: "a1", now: T0 }), "entered") && refused(() => Lease.end(e, { userId: "bia", horseId: "a1", now: T0 }), "entered"));
   e = League.enter(e, { userId: "cid", horseId: "c1", value: v, meetingId: m.id, now: T0 });
   e = League.post(e, m.id);
@@ -88,7 +93,8 @@ function start() {
   const s = League.settle(e, m.id, { order, now: m.startsAt + MIN });
   const won = s.league.meetings[0].result.order[0];
   const riders = Math.floor((won.prize * 40) / 100);
-  ok("the winner's prize is split: 40% to the rider, the rest to the owner", s.balances.bia === before.bia - League.ENTRY_FEE + riders && s.balances.ana === before.ana + won.prize - riders && won.rider === riders && World.audit(s).ok, `${won.prize} = ${riders} + ${won.prize - riders}`);
+  ok("the winner's prize is split: 40% to the rider, the rest to the owner", s.balances.bia === before.bia - fee.rider + riders && s.balances.ana === before.ana - fee.owner + won.prize - riders && won.rider === riders && World.audit(s).ok, `${won.prize} = ${riders} + ${won.prize - riders}`);
+  ok("rider and owner end the race with the same return on what each put in", Math.abs((riders - fee.rider) / fee.rider - (won.prize - riders - fee.owner) / fee.owner) < 0.05, `${riders}/${fee.rider} vs ${won.prize - riders}/${fee.owner}`);
   ok("each side has it in her books under its own name", s.books.bia.prize === riders && s.books.ana.leasePrize === won.prize - riders);
   ok("the points are the rider's, the record the horse's", s.league.points[new Date(m.startsAt).toISOString().slice(0, 7)].bia === 10 && !s.league.points[new Date(m.startsAt).toISOString().slice(0, 7)].ana && s.league.record.a1.wins === 1 && s.league.record.a1.earned === won.prize);
   ok("a horse that is not leased is paid whole, as before", s.balances.cid === w.balances.cid - League.ENTRY_FEE + s.league.meetings[0].result.order[2].prize && s.league.meetings[0].result.order[2].rider === undefined);
@@ -160,7 +166,7 @@ function start() {
     const before = { joq: w.balance, dona: (await api("/api/world", { token: dona.token })).json.world.balance };
     ok("server: the owner cannot enter a horse she has leased out", (await post(dona, "league/enter", { meetingId: target.id, horseId: dona.horse.id })).status === 409);
     const entered = await post(joq, "league/enter", { meetingId: target.id, horseId: dona.horse.id });
-    ok("server: the rider enters the leased horse and pays the fee", entered.status === 200 && entered.json.world.balance === before.joq - League.ENTRY_FEE && entered.json.world.league.upcoming.find((m) => m.id === target.id).mine === dona.horse.id, JSON.stringify(entered.json.error ?? ""));
+    ok("server: the rider enters the leased horse and pays her 40% of the fee", entered.status === 200 && entered.json.world.balance === before.joq - 20 && entered.json.world.league.upcoming.find((m) => m.id === target.id).mine === dona.horse.id, JSON.stringify(entered.json.error ?? ""));
     ok("server: the lease cannot be ended with the horse entered", (await post(dona, "lease/end", { horseId: dona.horse.id })).status === 409);
     let live = (await api(`/api/league/live?meeting=${target.id}`, { token: joq.token })).json;
     for (let i = 0; i < 220 && live.phase !== "running" && live.state !== "void"; i += 1) { await sleep(200); live = (await api(`/api/league/live?meeting=${target.id}`, { token: joq.token })).json; }
@@ -176,7 +182,7 @@ function start() {
     const place = result?.result.order.find((r) => r.mine);
     const riders = Math.floor(((place?.prize ?? 0) * 40) / 100);
     const donaNow = (await api("/api/world", { token: dona.token })).json.world;
-    ok("server: the prize is split 40 / 60 between rider and owner", Boolean(place) && w.balance === before.joq - League.ENTRY_FEE + riders && donaNow.balance === before.dona + place.prize - riders, `prize ${place?.prize}: rider ${w.balance - before.joq + League.ENTRY_FEE}, owner ${donaNow.balance - before.dona}`);
+    ok("server: the fee and the prize are both split 40 / 60 between rider and owner", Boolean(place) && w.balance === before.joq - 20 + riders && donaNow.balance === before.dona - 30 + place.prize - riders, `prize ${place?.prize}: rider ${w.balance - before.joq}, owner ${donaNow.balance - before.dona}`);
     const ended = await post(dona, "lease/end", { horseId: dona.horse.id });
     ok("server: after the race the owner ends the lease", ended.status === 200 && ended.json.world.leases.mine.length === 0 && (await api("/api/world", { token: joq.token })).json.world.leases.riding.length === 0);
     const disk = JSON.parse(await readFile(join(dataDir, "world.json"), "utf8"));

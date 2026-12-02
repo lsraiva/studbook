@@ -196,9 +196,9 @@ Com muitos jogadores por corrida, entra o que sai. Com poucos, a casa fica com a
 É a **única emissão de token para o jogo**.
 
 - Os quatro primeiros de cada reunião marcam **10, 6, 4 e 2 pontos** para o haras que inscreveu e montou.
-- Quando o mês vira (UTC), a tabela fecha e os **10 primeiros haras** dividem um prêmio na proporção dos pontos.
+- Quando o mês vira (UTC), a tabela fecha e **todos os haras que pontuaram** dividem um prêmio na proporção dos pontos. Os três primeiros ficam com o troféu do mês. (Até a 0.79 eram só os 10 primeiros.)
 - **O prêmio é o menor entre o teto e o que foi queimado naquele mês.** Mês sem queima, ou sem ninguém pontuando, não emite nada.
-- No teste o teto é 10.000 $STUD por mês; o cronograma real está na seção 9.
+- No teste o teto é 500.000 $STUD por mês, alto o bastante para não travar uma Liga pequena; o cronograma real está na seção 9.
 
 Como a razão é 1,0, **abaixo do teto a Liga emite exatamente o que o jogo queimou**: a oferta em circulação não cresce pelo jogo. Até 30 de novembro a razão era 1,5; o dono a baixou porque, a 1,5, a queima seria sempre dois terços da emissão.
 
@@ -208,11 +208,11 @@ O primeiro mês a fechar foi novembro de 2026: 1.647 $STUD queimados, ninguém n
 
 - O dono oferece um cavalo registrado e define a **parte do prêmio de quem monta: 20 a 70%**.
 - Outro jogador arrenda por **7 dias, sem pagar nada**. Cada conta monta no máximo 2 cavalos arrendados.
-- Quem arrenda inscreve, **paga a inscrição** e monta. O dono não pode inscrever o cavalo nesse período, e continua pagando a baia.
+- Quem arrenda inscreve e monta. **A inscrição é dividida na mesma proporção do prêmio:** quem fica com 40% do prêmio paga 40% da inscrição, e o dono paga o resto. Se o dono não tiver saldo para a parte dele, a inscrição não é aceita. O dono não pode inscrever o cavalo nesse período, e continua pagando a baia.
 - Cada prêmio é dividido pela parte gravada na inscrição. Os pontos do mês ficam com quem montou; o histórico fica com o cavalo.
 - Qualquer um dos dois encerra, menos enquanto o cavalo está inscrito numa reunião não disputada.
 
-O arrendamento não cria nem cobra nada novo: só decide quem recebe um prêmio que a Liga já paga. **Como está, é mau negócio para quem monta** (seção 11).
+O arrendamento não cria nem cobra nada novo: só decide quem paga a inscrição e quem recebe um prêmio que a Liga já paga. Com a inscrição dividida (0.80), os dois lados têm o mesmo resultado por corrida.
 
 ### 5.9 Troféus **[no ar]**
 
@@ -401,11 +401,11 @@ O estudo de economia encontrou sete pontos em que o desenho de hoje não se sust
 
 | # | Problema | O número |
 |---|---|---|
-| 1 | **Os relógios dos dois andares não combinam** | a vida de corrida de um cavalo dura 72 minutos de sala; a baia é paga por semana |
+| 1 | ~~Os relógios dos dois andares não combinam~~ | resolvido na 0.78: a carreira do cavalo registrado é contada em largadas da Liga |
 | 2 | **O aluguel pesa demais no jogador** | é o maior custo de quem corre pouco; o jogador médio perde US$ 10 por mês |
-| 3 | **O arrendamento não compensa para quem monta** | com habilidade média, a inscrição de 50 retorna 20 |
-| 4 | **O prêmio do mês concentra** | a queima inteira do mês iria para 10 contas; o teto de teste trava com cerca de 33 jogadores |
-| 5 | **A Liga tem capacidade fixa** | 768 largadas por dia; e com poucos jogadores, 24 das 25 reuniões mais recentes foram canceladas |
+| 3 | ~~O arrendamento não compensa para quem monta~~ | resolvido na 0.80: a inscrição é dividida como o prêmio |
+| 4 | ~~O prêmio do mês concentra~~ | resolvido na 0.80: todos que pontuaram recebem, e o teto de teste subiu |
+| 5 | ~~A Liga tem capacidade fixa~~ | resolvido na 0.79: uma corrida por classe em cada horário, com divisões acima de 8 inscritos. As reuniões canceladas tinham também outra causa: a máquina de produção reiniciando a cada 5 minutos |
 | 6 | **O gênese não tem renda** | custa de 25 a 150 vezes o registro de um cavalo comum |
 | 7 | **O token não captura valor** | a queima é toda devolvida e metade da oferta é de quem está dentro |
 
@@ -419,11 +419,11 @@ Tudo nesta seção é **[proposto]**. Os números são do modelo, no caso base (
 
 | Proposta | Efeito no modelo |
 |---|---|
-| **Carreira do cavalo contada em corridas da Liga:** o cavalo registrado sai do relógio do térreo e tem cerca de 48 largadas de carreira | a baia paga deixa de se perder; o registro cai de 8% para 2% do gasto |
+| ~~Carreira do cavalo contada em corridas da Liga~~ | **feito na 0.78:** um ano a cada 6 largadas; um potro de 2 anos tem 54 |
 | **Aluguel padrão de US$ 0,50 por semana** (hoje US$ 1,10) | o jogador médio perde metade; um em cada cinco termina o mês no positivo |
-| **Dividir a inscrição do arrendamento** na mesma proporção do prêmio | os dois lados passam a ter o mesmo resultado por corrida |
-| **Prêmio do mês para todos que pontuaram** | 9% dos jogadores no positivo, em vez de 1% |
-| **Número de corridas acompanha as inscrições:** menos reuniões com poucos jogadores, várias por horário com muitos | campos cheios no começo; sem teto de capacidade depois |
+| ~~Dividir a inscrição do arrendamento~~ | **feito na 0.80** |
+| ~~Prêmio do mês para todos que pontuaram~~ | **feito na 0.80** |
+| ~~Número de corridas acompanha as inscrições~~ | **feito na 0.79**, na parte das divisões e de haver corrida de toda classe em todo horário |
 
 ### Para o dono de haras
 
