@@ -33,11 +33,13 @@ ok("a horse's class comes from its value", League.classOf(4.9) === "C" && League
 {
   const w = start();
   const card = w.league.meetings;
-  ok("the card holds the next four meetings, a quarter of an hour apart", card.length === 4 && card.every((m, i) => i === 0 || m.startsAt - card[i - 1].startsAt === EVERY) && card[0].startsAt > T0);
+  const slots = [...new Set(card.map((m) => m.slot))];
+  ok("the card holds the next four slots, a quarter of an hour apart", slots.length === 4 && slots.every((slot, i) => i === 0 || slot - slots[i - 1] === 1) && card[0].startsAt > T0 && card.every((m) => m.startsAt === m.slot * EVERY));
+  ok("every slot has a meeting for each class, so no horse waits for its class to come round", card.length === 12 && slots.every((slot) => League.CLASSES.every((cls) => card.filter((m) => m.slot === slot && m.class === cls).length === 1)));
   ok("entries close a minute before the off", card.every((m) => m.startsAt - m.closesAt === CLOSE && m.state === "open"));
-  ok("classes and courses take turns", new Set(card.map((m) => m.class)).size === 3 && new Set(card.map((m) => m.going)).size === 4);
+  ok("the classes of a slot run over different courses, and the courses take turns", slots.every((slot) => new Set(card.filter((m) => m.slot === slot).map((m) => m.going)).size === 3) && new Set(card.map((m) => m.going)).size === 7 && new Set(card.filter((m) => m.class === "C").map((m) => m.going)).size === 4);
   ok("asking again adds nothing", League.ensureMeetings(w, T0, opts) === w && League.ensureMeetings(w, T0 + MIN, opts) === w);
-  ok("...until time moves on, and then the card is topped up", League.ensureMeetings(w, T0 + EVERY, opts).league.meetings.length === 5);
+  ok("...until time moves on, and then the card is topped up", League.ensureMeetings(w, T0 + EVERY, opts).league.meetings.length === 15);
   ok("a meeting whose entries are already closed is not put on the card", League.ensureMeetings(World.freshWorld(), card[0].closesAt + 1, opts).league.meetings[0].id !== card[0].id);
   ok("a world with a card still adds up", World.audit(w).ok);
 }
@@ -117,7 +119,7 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
   // the view
   const names = { ana: "Haras A", bia: "Haras B", cid: "Haras C" };
   const view = League.leagueView(s, "ana", { now: m.startsAt + 3 * MIN, nameOf: (id) => names[id] });
-  ok("a player sees the card, the last results and the month's table", view.upcoming.length === 3 && view.results.length === 1 && view.table[0].stable === "Haras B" && view.table[0].points === 10 && view.table.find((r) => r.mine).points === 4);
+  ok("a player sees the card, the last results and the month's table", view.upcoming.length === 11 && view.results.length === 1 && view.table[0].stable === "Haras B" && view.table[0].points === 10 && view.table.find((r) => r.mine).points === 4);
   ok("a result names stables, and the house", view.results[0].result.order[0].stable === "Haras B" && view.results[0].result.order[1].stable === "a casa" && view.results[0].result.order[2].mine === true);
   ok("no account id is in the view", !/"(ana|bia|cid)"/.test(JSON.stringify(view)));
   ok("a player sees her own horses' record", view.record.a1.starts === 1 && view.record.a1.earned === third);
@@ -131,6 +133,57 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
     long = League.post(long, next.id);
   }
   ok("only the last meetings are kept on the record", long.league.meetings.filter((x) => x.state === "void").length <= League.KEEP_RUN + 1, String(long.league.meetings.length));
+}
+
+/* ---------- a race for every class, and divisions ---------- */
+{
+  let w = World.freshWorld();
+  const crowd = Array.from({ length: 19 }, (_, i) => `u${String(i).padStart(2, "0")}`);
+  for (const id of crowd) { w = World.grant(w, id); w = World.registerHorse(w, { userId: id, horseId: `h-${id}`, horseName: `Cavalo ${id}`, harasId: id < "u12" ? "casa" : id < "u18" ? "h001" : "h003", now: T0 }); }
+  w = World.grant(w, "ana");
+  w = World.registerHorse(w, { userId: "ana", horseId: "a1", horseName: "Alfa", harasId: "h002", now: T0 });
+  w = World.registerHorse(w, { userId: "ana", horseId: "a2", horseName: "Aurora", harasId: "h002", now: T0 });
+  w = League.ensureMeetings(w, T0, opts);
+  const slot = w.league.meetings[0].slot;
+  const of = (cls, at = slot) => w.league.meetings.find((m) => m.slot === at && m.class === cls);
+  // one horse a stable in a slot, whatever the class
+  w = League.enter(w, { userId: "ana", horseId: "a1", value: VALUE.C, meetingId: of("C").id, now: T0 });
+  ok("a stable has one horse in a slot, whatever its class", refused(() => League.enter(w, { userId: "ana", horseId: "a2", value: VALUE.A, meetingId: of("A").id, now: T0 }), "one"));
+  ok("...and another in the next slot", League.enter(w, { userId: "ana", horseId: "a2", value: VALUE.A, meetingId: of("A", slot + 1).id, now: T0 }).league.meetings.find((m) => m.id === of("A", slot + 1).id).entries.length === 1);
+  // nineteen horses of one class in one slot: more than two fields hold
+  const b = of("B");
+  for (const id of crowd) w = League.enter(w, { userId: id, horseId: `h-${id}`, value: VALUE.B, meetingId: b.id, now: T0 });
+  ok("a class takes more entries than one field holds", w.league.meetings.find((m) => m.id === b.id).entries.length === 19 && World.audit(w).ok);
+  ok("a meeting that fits a field is not divided", League.divide(w, of("C").id) === w);
+  const d = League.divide(w, b.id);
+  const parts = d.league.meetings.filter((m) => m.id === b.id || m.id.startsWith(`${b.id}.`));
+  ok("nineteen entries are three races, dealt evenly", parts.length === 3 && parts.map((m) => m.entries.length).sort().join() === "6,6,7" && parts.map((m) => m.id).join() === `${b.id},${b.id}.2,${b.id}.3` && parts.every((m) => m.divisions === 3 && m.class === "B" && m.going === b.going && m.startsAt === b.startsAt));
+  ok("no entry is lost or doubled, and no token moves", new Set(parts.flatMap((m) => m.entries.map((e) => e.horseId))).size === 19 && JSON.stringify(d.balances) === JSON.stringify(w.balances) && World.audit(d).ok);
+  ok("dividing again changes nothing", League.divide(d, b.id) === d && League.divide(d, `${b.id}.2`) === d);
+  ok("a player is found in the division her horse went to", League.divisionFor(d, b.id, "u01") === parts.find((m) => m.entries.some((e) => e.userId === "u01")).id && League.divisionFor(d, b.id, "nobody") === b.id && League.divisionFor(d, "L0-X", "u01") === "L0-X");
+  // each division is a race of its own: posted, run and settled apart
+  let r = d;
+  for (const part of parts) r = League.post(r, part.id);
+  const second = parts[1];
+  const order = [...second.entries.map((e) => ({ horseId: e.horseId, userId: e.userId, name: e.horseName })), { horseId: "hx", userId: null, name: "Casa" }];
+  r = League.settle(r, second.id, { order, now: b.startsAt + MIN });
+  const done = r.league.meetings.find((m) => m.id === second.id), waiting = r.league.meetings.find((m) => m.id === parts[0].id);
+  ok("a division is settled by itself: its own fees make its own purse", done.state === "run" && done.result.fees === second.entries.length * League.ENTRY_FEE && waiting.state === "posted" && World.audit(r).ok);
+  ok("the stakes still held are the entries of the races not yet run", r.balances.stakes === League.ENTRY_FEE * (parts[0].entries.length + parts[2].entries.length + 1));
+  ok("the view tells a player which division she is in", League.leagueView(d, "u01", { now: T0 }).upcoming.find((m) => m.mine).divisions === 3);
+  // meetings nobody entered are not kept once called off
+  let v = League.ensureMeetings(World.freshWorld(), T0, opts);
+  const first = v.league.meetings[0];
+  v = League.post(v, first.id);
+  ok("a meeting nobody entered is called off", v.league.meetings.find((m) => m.id === first.id).state === "void");
+  ok("...and dropped at the next look, so the record is not filled with empty meetings", !League.ensureMeetings(v, T0 + MIN, opts).league.meetings.some((m) => m.id === first.id));
+  let kept = League.enter(League.ensureMeetings(World.grant(World.registerHorse(World.grant(World.freshWorld(), "zed"), { userId: "zed", horseId: "z1", horseName: "Z", harasId: "casa", now: T0 }), "yan"), T0, opts), { userId: "zed", horseId: "z1", value: VALUE.C, meetingId: `L${slot}-C`, now: T0 });
+  kept = League.callOff(kept, `L${slot}-C`);
+  ok("a meeting called off with entries is kept, so its players are told", League.ensureMeetings(kept, T0 + MIN, opts).league.meetings.some((m) => m.id === `L${slot}-C` && m.state === "void"));
+  // a world from before this release: its meetings carry no class in their id, and still run
+  const old = start();
+  old.league.meetings = [{ id: "L999", slot: 999, class: "B", going: "mile", startsAt: T0 + 10 * MIN, closesAt: T0 + 9 * MIN, state: "open", entries: [] }];
+  ok("a meeting of the old kind is still entered and run", League.enter(old, { userId: "ana", horseId: "a1", value: VALUE.B, meetingId: "L999", now: T0 }).league.meetings[0].entries.length === 1);
 }
 
 /* ---------- trophies ---------- */

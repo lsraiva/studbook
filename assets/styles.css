@@ -2111,6 +2111,16 @@
       .world-books b.in { color: var(--green); } .world-books b.out { color: var(--red); }
       #world h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--step-1); }
       #world table { width: 100%; } #world tr.lapsed td { color: var(--red); }
+      /* on a phone the registered horses are a list, not a table: a horse, then what is said of it, then its buttons */
+      @media (max-width: 640px) {
+        #world table[aria-label="Cavalos registrados"], #world table[aria-label="Cavalos registrados"] tbody { display: block; }
+        #world table[aria-label="Cavalos registrados"] thead { display: none; }
+        #world table[aria-label="Cavalos registrados"] tr { display: grid; gap: var(--space-1); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+        #world table[aria-label="Cavalos registrados"] th, #world table[aria-label="Cavalos registrados"] td { display: block; padding: 0; border: 0; text-align: left; min-width: 0; }
+        #world table[aria-label="Cavalos registrados"] td:last-child { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+        #world td .tiny + .tiny { margin-left: 0; }
+        .world-tag { white-space: normal; margin-left: 0; margin-right: var(--space-1); }
+      }
       .world-form, .world-owner { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: end; margin-top: var(--space-3); }
       .world-form label, .world-owner label { display: grid; gap: var(--space-1); font-size: var(--step--1); color: var(--dim); min-width: 0; }
       .world-form select, .world-owner input { min-height: 44px; max-width: 100%; }

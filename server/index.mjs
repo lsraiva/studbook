@@ -296,6 +296,9 @@ async function leagueTick(now) {
       // a meeting at the post that nobody is running: the server restarted, or the race failed
       if (meeting.state === "posted" && !leagueLives.has(meeting.id)) { await worldChange((w) => League.callOff(w, meeting.id)); continue; }
       if (meeting.state !== "open" || meeting.closesAt > now) continue;
+      // more entries than a field holds: the meeting becomes as many races as it needs, and each
+      // is taken to the post on a later pass of this loop
+      if (meeting.entries.length > League.FIELD) { await worldChange((w) => League.divide(w, meeting.id)); continue; }
       const { field, scratched } = leagueField(meeting);
       for (const userId of scratched) await worldChange((w) => League.scratch(w, meeting.id, userId));
       const humans = field.filter((entry) => !String(entry.stableId).startsWith("house:")).length;
@@ -344,7 +347,8 @@ function leagueRaceFor(live, userId) {
   }
   return live.cache.views.get(cacheKey);
 }
-function leagueAnswer(meetingId, userId, now) {
+function leagueAnswer(asked, userId, now) {
+  const meetingId = League.divisionFor(world, asked, userId);
   const live = leagueLives.get(meetingId);
   const publicRace = (race) => ({ ...race, runners: race.runners.map((runner) => ({ ...runner, horseId: undefined })) });
   if (live) {
@@ -1551,7 +1555,7 @@ const server = createServer(async (req, res) => {
       const user = requireUser(req);
       liveLimit(user.id);
       const body = await readBody(req);
-      const meetingId = String(body.meeting ?? "");
+      const meetingId = League.divisionFor(world, String(body.meeting ?? ""), user.id);
       const live = leagueLives.get(meetingId);
       const now = Date.now();
       if (!live) throw httpError(409, "that race is over", "ride");

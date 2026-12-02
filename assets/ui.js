@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.78.0";
-import { paintCoat } from "./coat-portrait.js?v=0.78.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.78.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.78.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.79.0";
+import { paintCoat } from "./coat-portrait.js?v=0.79.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.79.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.79.0";
 
 import {
   applyAction,
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.78.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.79.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2667,7 +2667,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.78.0");
+      module ??= await import("./registry-card.js?v=0.79.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2731,7 +2731,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.78.0");
+  recapModule ??= import("./recap.js?v=0.79.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2907,6 +2907,12 @@ function renderLeague(w) {
   const active = new Map(w.registered.filter((r) => r.active && !out.has(r.horseId) && racing(r.horseId)).map((r) => [r.horseId, r]));
   for (const row of w.leases?.riding ?? []) if (row.stallPaid && racing(row.horseId)) active.set(row.horseId, { horseId: row.horseId, horse: `${row.horse} · arrendado` });
   const busy = new Set(l.upcoming.map((m) => m.mine).filter(Boolean));
+  // a stable has one horse in a slot: where she already has one, the other classes of that slot are closed to her
+  const slotOf = (m) => m.slot ?? m.id;
+  const mySlots = new Set(l.upcoming.filter((m) => m.mine).map(slotOf));
+  const myClasses = new Set([...active.values()].map((r) => l.classes[r.horseId]).filter(Boolean));
+  // every slot has a race for each class: the card shows the ones this player has something to do with
+  const shown = l.upcoming.filter((m) => m.mine || (myClasses.has(m.class) && !mySlots.has(slotOf(m))) || (m.state === "posted" && m.entered > 0)).slice(0, 9);
   const meeting = (m) => {
     const fit = [...active.values()].filter((r) => l.classes[r.horseId] === m.class && !busy.has(r.horseId));
     const purse = Math.floor(m.entered * l.fee * 0.8) + l.subsidy;
@@ -2925,7 +2931,7 @@ function renderLeague(w) {
     } else {
       act = `<span class="hint">sem cavalo seu desta classe com baia paga</span>`;
     }
-    return `<article class="league-meeting${m.mine ? " mine" : ""}" data-meeting="${esc(m.id)}"><div><h4>Classe ${esc(m.class)} · ${esc(LEAGUE_GOING[m.going] ?? m.going)}</h4>` +
+    return `<article class="league-meeting${m.mine ? " mine" : ""}" data-meeting="${esc(m.id)}"><div><h4>Classe ${esc(m.class)} · ${esc(LEAGUE_GOING[m.going] ?? m.going)}${m.divisions ? ` · divisão ${nf(m.division)} de ${nf(m.divisions)}` : ""}</h4>` +
       `<p class="world-meta">${m.state === "posted" ? "na largada" : `largada em <span class="countdown" data-closes="${m.startsAt}" role="timer">${remaining(m.startsAt)}</span>`} · ${nf(m.entered)} ${m.entered === 1 ? "inscrito" : "inscritos"} · bolsa estimada ${esc(stud(purse))}</p></div>` +
       `<div class="league-act">${act}</div></article>`;
   };
@@ -2959,8 +2965,8 @@ function renderLeague(w) {
       `</div>`
     : "";
   return `<h3>Próximas reuniões</h3>` +
-    `<p class="world-note">Uma reunião a cada ${nf(Math.round(l.every / 60_000))} minutos, por classe. A inscrição custa ${esc(stud(l.fee))}: 80% viram bolsa, 10% são queimados e 10% vão para a tesouraria. A bolsa de prêmios completa o prêmio, que paga os quatro primeiros (50, 25, 15 e 10%). A casa completa o campo até ${nf(l.field)} cavalos.</p>` +
-    `<div class="league-card">${l.upcoming.map(meeting).join("") || `<p class="hint">Nenhuma reunião marcada.</p>`}</div>` +
+    `<p class="world-note">A cada ${nf(Math.round(l.every / 60_000))} minutos há uma corrida para cada classe (C, B e A), então o seu cavalo sempre tem corrida no próximo horário. Um haras inscreve um cavalo por horário. Com mais de ${nf(l.field)} inscritos numa classe, ela corre em divisões. A inscrição custa ${esc(stud(l.fee))}: 80% viram bolsa, 10% são queimados e 10% vão para a tesouraria. A bolsa de prêmios completa o prêmio, que paga os quatro primeiros (50, 25, 15 e 10%). A casa completa o campo até ${nf(l.field)} cavalos.</p>` +
+    `<div class="league-card">${shown.map(meeting).join("") || `<p class="hint" id="league-none">${myClasses.size ? "Nenhuma reunião aberta para os seus cavalos neste momento." : "Você ainda não tem cavalo na Liga com baia paga. Registre um cavalo para ver as reuniões da classe dele."}</p>`}</div>` +
     (l.results.length ? `<h3>Últimos resultados</h3><div class="league-results">${l.results.map(result).join("")}</div>` : "") +
     `<h3>Tabela de ${esc(monthName(l.month))}</h3>` + prize + table + last + trophies;
 }
@@ -3672,7 +3678,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.78.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.79.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
