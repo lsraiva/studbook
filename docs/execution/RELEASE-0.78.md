@@ -1,6 +1,6 @@
 # Release 0.78.0 — a registered horse's career is counted in League starts
 
-State: **not deployed** (branch `feat/league-career-20261202`).
+State: **deployed** 2026-12-02 to `studbook-luann` (gru), revision `22073753f5017589383d51a42ca71e6b99f4550f`. Pre-deploy backup `20261202T055200Z` (SHA256 `23fa96fb…118e`, matched on the machine), restore tested: 26 accounts, 880 horses, 0 problems. The backup held four registered horses with a paid stall: three of racing age with starts left (47, 54 and 2) and one retired at twenty. After the deploy exactly three horses are away at the League in the rooms on disk, the retired one is at home, and the world is as it was (25,000 minted, 0 emitted, 1,802 burned, audit true). Not yet played by a person in production.
 
 First release of phase 1 of `docs/PLANO-DO-APP.md`: the League that works. It fixes the mismatch the economy study found between the two floors of the game.
 
