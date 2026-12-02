@@ -1,6 +1,6 @@
 # Release 0.82.0 — the League, the haras and the ledger each on its own screen
 
-State: **not deployed** (branch `feat/screens-20261203`).
+State: **deployed** 2026-12-02 to `studbook-luann` (gru), revision `bc73215` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261202T222546Z` (SHA256 `151c9613…75ea`, matched on the machine), restore tested: 32 accounts, 1,103 horses, 0 problems; the 0.82 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. After the deploy the page serves the two new tabs and the balances block, and the world's audit is true. The new screens were not played on production after the deploy.
 
 The first answer to QA round 11 (made on 0.80.0): the ledger screen had seventeen blocks, mixing the wallet, the League, the haras and parts of the everyday game. No rule changes; nothing is charged or paid differently.
 
