@@ -3,12 +3,13 @@
  *
  * The owner of a registered horse offers it to be ridden by somebody else, naming the rider's
  * share of what it wins. Another player takes it for a week: from then on it is the rider who
- * enters it in meetings (and pays the entry fee) and rides it live, and each prize is split
- * between the two at the share that was agreed when the horse was entered. The horse stays in its
+ * enters it in meetings and rides it live. The entry fee and each prize are split between the
+ * two at the share that was agreed when the horse was entered: who takes 40% of the prize pays
+ * 40% of the fee. The horse stays in its
  * owner's yard and in its owner's stall, which the owner goes on paying.
  *
- * Nothing is paid to take a lease: what the rider risks is the entry fees, what the owner gives
- * is the horse and its stall. So a player with no registered horse of her own has a way into the
+ * Nothing is paid to take a lease: each side risks its part of the entry fees, and the owner
+ * gives the horse and its stall. So a player with no registered horse of her own has a way into the
  * league, and an owner with more horses than time has a way to have them run.
  *
  * Pure, like world.mjs and league.mjs: no clock, no disk, no randomness.

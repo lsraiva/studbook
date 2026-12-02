@@ -48,7 +48,8 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   await expect(panel).toContainText('80% viram bolsa');
   // the month's prize: the pool so far, its rule and when it closes
   await expect(panel.locator('#month-prize')).toContainText('Prêmio do mês, se fechasse agora');
-  await expect(panel.locator('#month-prize')).toContainText('teto de 10,000 $STUD');
+  await expect(panel.locator('#month-prize')).toContainText('teto de 500,000 $STUD');
+  await expect(panel.locator('#month-prize')).toContainText('todos os haras que pontuaram');
   await expect(panel.locator('#month-prize .countdown')).toBeVisible();
   // no trophy yet, and the panel says what earns one
   await expect(panel.locator('#trophies-none')).toContainText('Troféu não vale token');
@@ -126,7 +127,9 @@ test('the league card fits a phone', async ({ page }) => {
   await page.goto(`${base}/play#ledger`);
   const panel = page.locator('#world-panel');
   // with no horse at the League the card says so; with one, it shows the meetings of its class
-  await expect(panel.locator('#league-none')).toContainText('Registre um cavalo', { timeout: 30000 });
+  // (a race of the test before this one may still be at the post, and is shown to be watched)
+  await expect(panel.locator('#league-none, .league-meeting').first()).toBeVisible({ timeout: 30000 });
+  if (await panel.locator('#league-none').count()) await expect(panel.locator('#league-none')).toContainText('Registre um cavalo');
   const horse = reg.state.view.horses.find((h) => !h.retired && h.age >= 2);
   await post('/api/world/grant', reg.token);
   await post('/api/world/register', reg.token, { horseId: horse.id, harasId: 'casa' });

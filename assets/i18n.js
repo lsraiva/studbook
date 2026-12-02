@@ -812,6 +812,7 @@ const ERROR_MAP = new Map(Object.entries({
   "that horse is entered in a meeting; it can come home after the race": "O cavalo está inscrito numa reunião. Ele pode voltar para casa depois da corrida.",
   "that horse is on offer or leased; end that first": "Esse cavalo está em oferta ou arrendado. Encerre isso antes.",
   "that mare is away at the League": "Essa égua está na Liga. Traga para casa para cobrir.",
+  "the owner of that horse cannot pay its part of the entry": "O dono do cavalo não tem saldo para a parte dele da inscrição.",
   "that horse is leased out: its rider enters it": "Esse cavalo está arrendado: quem inscreve é quem monta.",
   "only the owner sets the certificate fee": "Só o dono define o preço do certificado.",
   "a certificate costs between 20 and 100 $STUD": "O certificado custa entre 20 e 100 $STUD.",
