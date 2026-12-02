@@ -127,6 +127,29 @@ export function buyHaras(world, userId, harasId) {
   return next;
 }
 
+/**
+ * Bring a registered horse home, or send it back to the League. At home it lives in its owner's
+ * yard again (and may be covered there); its stall stays as it was paid. Not while it is entered.
+ */
+export function setHome(world, { userId, horseId, home }) {
+  const stall = world.stalls.find((s) => s.horseId === horseId) ?? refuse("that horse is not registered", "registered");
+  if (stall.userId !== userId) refuse("that is not your horse", "owner");
+  if (Boolean(stall.home) === Boolean(home)) return world;
+  if ((world.league?.meetings ?? []).some((m) => (m.state === "open" || m.state === "posted") && m.entries.some((e) => e.horseId === horseId))) refuse("that horse is entered in a meeting; it can come home after the race", "entered");
+  if (home && (world.leases ?? {})[horseId]) refuse("that horse is on offer or leased; end that first", "leased");
+  const next = copy(world);
+  const mine = next.stalls.find((s) => s.horseId === horseId);
+  if (home) mine.home = true; else delete mine.home;
+  return next;
+}
+/** League years written to a horse's age when it came home: kept so they are never written twice. */
+export function yearsHome(world, horseId, years) {
+  if (((world.registry ?? {})[horseId]?.yearsHome ?? 0) === years) return world;
+  const next = copy(world);
+  ((next.registry ??= {})[horseId] ??= { at: 0, how: "fee" }).yearsHome = years;
+  return next;
+}
+
 /** The owner sets the weekly rent of a stall, inside the band. */
 export function setRent(world, userId, harasId, rent) {
   const haras = harasOf(world, harasId);
@@ -353,7 +376,7 @@ export function worldView(world, userId, { now, nameOf = () => null } = {}) {
         tenants: h.owner === userId ? taken.map((s) => ({ horse: s.horseName, stable: nameOf(s.userId) ?? "—", until: s.until, own: s.userId === userId })) : undefined,
       };
     }),
-    registered: world.stalls.filter((s) => s.userId === userId).map((s) => ({ horseId: s.horseId, horse: s.horseName, harasId: s.harasId, haras: world.haras.find((h) => h.id === s.harasId)?.name ?? "—", until: s.until, active: s.until > now, atFoot: Boolean(s.atFoot), born: (world.registry ?? {})[s.horseId]?.how === "born", care: Boolean((world.care ?? {})[s.horseId]), cert: certificateOf(world, s.horseId) })),
+    registered: world.stalls.filter((s) => s.userId === userId).map((s) => ({ horseId: s.horseId, horse: s.horseName, harasId: s.harasId, haras: world.haras.find((h) => h.id === s.harasId)?.name ?? "—", until: s.until, active: s.until > now, atFoot: Boolean(s.atFoot), home: Boolean(s.home), born: (world.registry ?? {})[s.horseId]?.how === "born", care: Boolean((world.care ?? {})[s.horseId]), cert: certificateOf(world, s.horseId) })),
     // the viewer's own books in the token: what came in and went out, by kind
     books: Object.entries(mine).filter(([, v]) => v !== 0).map(([kind, amount]) => ({ kind, amount })),
     supply: supply(world),

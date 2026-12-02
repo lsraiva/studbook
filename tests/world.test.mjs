@@ -278,6 +278,9 @@ await withServer({ STUDBOOK_WORLD: "test", SOLO_SECONDS: "1", LIVE_SPEED: "40" }
   ok("server: nobody pays care for a horse that is not theirs", (await api("/api/world/care", { method: "POST", token, body: { horseId: "h999999" } })).status === 400);
 
   // cover her with the starter covering, and let the season turn
+  // a mare at the League is covered at home: bring her home first (0.78)
+  const cameHome = await api("/api/world/league/home", { method: "POST", token, body: { horseId: mare.id } });
+  ok("server: a mare under care is brought home to be covered", cameHome.status === 200 && cameHome.json.world.career[mare.id].away === false, JSON.stringify(cameHome.json.error ?? ""));
   let v = viewOf(await act({ type: "takeStarterOffer" }));
   const straw = v?.straws?.[0];
   const bred = straw ? await act({ type: "breed", mareId: mare.id, strawId: straw.id, care: "plain" }) : null;

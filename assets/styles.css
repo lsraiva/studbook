@@ -2124,6 +2124,7 @@
       .world-owner input[name="rent"], .world-owner input[name="care"] { width: 6rem; }
       .world-tag { display: inline-block; margin-left: var(--space-1); padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: 999px; font-size: var(--step--1); font-weight: 400; color: var(--muted); white-space: nowrap; }
       .world-tag.care { color: var(--brass); border-color: var(--brass); }
+      .world-tag.league { color: var(--cream); border-color: var(--brass); }
       .world-tag.cert { color: var(--green); border-color: var(--green); }
       .world-tag.trophy { color: var(--brass); border-color: var(--brass); }
       .trophy-list { list-style: none; margin: var(--space-2) 0; padding: 0; display: grid; gap: var(--space-1); font-size: var(--step--1); }
