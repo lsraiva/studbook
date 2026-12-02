@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.81.0";
-import { paintCoat } from "./coat-portrait.js?v=0.81.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.81.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.81.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.82.0";
+import { paintCoat } from "./coat-portrait.js?v=0.82.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.82.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.82.0";
 
 import {
   applyAction,
@@ -416,7 +416,8 @@ let askedSeat = false;
 
 // ── screens ────────────────────────────────────────────────────────────────
 // One screen per job, routable by hash so a screen can be linked and reloaded.
-const SCREENS = ["yard", "racing", "goings", "breeding", "studs", "horses", "shop", "ranking", "ledger"];
+// the first nine answer to the keys 1 to 9; the League's two screens come after them
+const SCREENS = ["yard", "racing", "goings", "breeding", "studs", "horses", "shop", "ranking", "ledger", "league", "haras"];
 
 function screenFromHash() {
   const name = (location.hash || "").replace("#", "");
@@ -445,7 +446,10 @@ new MutationObserver(() => ambience.duck(document.body.classList.contains("stage
 setInterval(ambienceScene, 5 * 60 * 1000);
 
 function showScreen(name) {
-  const next = SCREENS.includes(name) ? name : "yard";
+  let next = SCREENS.includes(name) ? name : "yard";
+  // the League's screens exist only where the server has the League: offline, or without it, a
+  // link to one of them lands on the ledger (known once the first state has arrived)
+  if ((next === "league" || next === "haras") && view && !(view.world && view.cloud)) next = "ledger";
   const changing = document.body.dataset.screen && document.body.dataset.screen !== next;
   screen = next;
   // a short cross-fade between screens where the browser can do it; the masthead and tabs stay put
@@ -1241,7 +1245,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.81.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.82.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2699,7 +2703,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.81.0");
+      module ??= await import("./registry-card.js?v=0.82.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2763,7 +2767,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.81.0");
+  recapModule ??= import("./recap.js?v=0.82.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2942,7 +2946,7 @@ function restoreChoices(host, kept, selectsOnly) {
     }
   }
 }
-let worldDrawn = "";
+
 const WORLD_KIND = { faucet: "Torneira de teste", harasSale: "Compra de haras", register: "Registro de cavalo", stall: "Aluguel de baia", rent: "Aluguel recebido", care: "Cuidado na cruza", careFee: "Cuidado na cruza recebido", entry: "Inscrições", prize: "Prêmios", leasePrize: "Prêmios de cavalo arrendado", monthPrize: "Prêmio do mês", certify: "Certificados", certifyFee: "Certificados emitidos" };
 function daysLeft(until) {
   const ms = until - Date.now();
@@ -2971,8 +2975,14 @@ function worldTick(v) {
   const panel = el("world-panel");
   if (!panel) return;
   const on = Boolean(v?.world && v?.cloud);
-  panel.hidden = !on;
-  if (!on) { worldData = null; return; }
+  for (const id of ["world-panel", "haras-panel", "tab-league", "tab-haras"]) if (el(id)) el(id).hidden = !on;
+  if (!on) {
+    worldData = null;
+    renderWallet(v);
+    // a link to a screen that is not there (offline, or a server without the League) lands on the ledger
+    if (["league", "haras"].includes(document.body.dataset.screen)) showScreen("ledger");
+    return;
+  }
   // ask when the panel first appears, and again now and then: other players rent and buy too
   const soon = (worldData?.league?.upcoming ?? []).some((m) => m.startsAt - Date.now() < 90_000);
   if (!worldLoading && Date.now() - worldAsked > (soon ? 5_000 : 20_000)) {
@@ -3073,17 +3083,60 @@ function certLine(cert) {
   const courses = (cert.courses ?? []).map((c) => String(LEAGUE_GOING[c.going] ?? c.going).split(" · ")[0]).join(", ");
   return `nota ${nf2(cert.value)} · Classe ${esc(cert.class)}${courses ? ` · melhores pistas: ${esc(courses)}` : ""} · ${esc(cert.haras)}, ${new Date(cert.at).toLocaleDateString("pt-BR")}`;
 }
+/** The ledger's first block: what the player holds, in guineas and in the League's token. */
+function renderWallet(v = view) {
+  const host = el("wallet");
+  if (!host) return;
+  const w = worldData;
+  const html =
+    `<div class="wallet-grid"><div><span class="world-eyebrow">Guinéus</span><b id="wallet-gns">${esc(gns(v?.stable?.guineas ?? 0))}</b>` +
+    `<p class="world-note">A moeda do seu estábulo: corridas da sala, mercados, criação e manutenção. Não vira $STUD.</p></div>` +
+    (w
+      ? `<div><span class="world-eyebrow">$STUD de teste</span><b id="wallet-stud">${esc(stud(w.balance))}</b>` +
+        `<p class="world-note">A moeda da Liga Oficial: registro, baia, inscrição e prêmio. Token de teste, sem valor. Você recebe e gasta nas telas <a href="#league">Liga</a> e <a href="#haras">Haras</a>.</p></div>`
+      : "") +
+    `</div>`;
+  if (host.dataset.drawn !== html) { host.innerHTML = html; host.dataset.drawn = html; }
+  const books = el("statement-stud");
+  if (!books) return;
+  const rows = w?.books ?? [];
+  const net = rows.reduce((n, row) => n + row.amount, 0);
+  const signedStud = (n) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${stud(Math.abs(n))}`;
+  const table = !w ? "" :
+    `<h3>Liga Oficial · $STUD de teste</h3>` +
+    (rows.length
+      ? `<table aria-label="Extrato em $STUD"><tbody>${rows.map((row) => `<tr class="${row.amount >= 0 ? "in" : "out"}"><th scope="row">${esc(WORLD_KIND[row.kind] ?? row.kind)}</th><td>${esc(signedStud(row.amount))}</td></tr>`).join("")}</tbody>` +
+        `<tfoot><tr class="${net >= 0 ? "in" : "out"}"><th scope="row">Resultado</th><td>${esc(signedStud(net))}</td></tr></tfoot></table>`
+      : `<p class="hint">Nenhum movimento em $STUD ainda.</p>`) +
+    // the prize pool is part of what circulates: said so, because the three figures were being added up
+    `<p class="world-supply">Token de teste emitido: ${esc(stud(w.supply.minted ?? w.supply.circulating + w.supply.burned))} · queimado: ${esc(stud(w.supply.burned))} · em circulação: ${esc(stud(w.supply.circulating))}, dos quais ${esc(stud(w.supply.prizes))} na bolsa de prêmios.</p>`;
+  if (books.dataset.drawn !== table) { books.innerHTML = table; books.dataset.drawn = table; }
+}
+/** One of the League's screens, drawn only when it changed and with the forms' choices put back. */
+const worldDrawn = {};
+function paintWorld(host, html, force) {
+  if (!host) return;
+  if (!force && html === worldDrawn[host.id] && host.innerHTML) return;
+  // a choice made in a form (which haras, which horse) outlives the redraw. Before 0.81 the
+  // register form went back to the first haras every few seconds, and the player paid the wrong one.
+  const kept = formChoices(host);
+  host.innerHTML = html;
+  worldDrawn[host.id] = html;
+  restoreChoices(host, kept, force);
+}
 function renderWorld(force = false) {
   const host = el("world");
+  const hostHaras = el("world-haras");
   if (!host) return;
-  // the panel is redrawn every few seconds, by the clock and by each look at the server. That must
-  // not happen under somebody's fingers: what was being typed in a field of it would be lost.
+  renderWallet();
+  // the screens are redrawn every few seconds, by the clock and by each look at the server. That must
+  // not happen under somebody's fingers: what was being typed in a field would be lost.
   // The player's own change, or the next tick once the field is left, draws it.
-  if (!force && host.innerHTML && document.activeElement?.matches?.("#world input, #world select")) return;
-  // nor while a button of it is asking "confirm?": the answer would be lost with the button
-  if (!force && host.innerHTML && payArmed?.button?.isConnected && host.contains(payArmed.button) && payFresh(payArmed.key)) return;
+  if (!force && host.innerHTML && document.activeElement?.matches?.(".world-host input, .world-host select")) return;
+  // nor while a button is asking "confirm?": the answer would be lost with the button
+  if (!force && host.innerHTML && payArmed?.button?.isConnected && payArmed.button.closest(".world-host") && payFresh(payArmed.key)) return;
   const w = worldData;
-  if (!w) { host.innerHTML = `<p class="hint">Carregando a Liga…</p>`; worldDrawn = ""; return; }
+  if (!w) { for (const h of [host, hostHaras]) if (h) { h.innerHTML = `<p class="hint">Carregando a Liga…</p>`; worldDrawn[h.id] = ""; } return; }
   const horses = (view?.horses ?? []).filter((h) => !h.retired);
   const registered = new Set(w.registered.map((r) => r.horseId));
   const free = horses.filter((h) => !registered.has(h.id));
@@ -3140,12 +3193,19 @@ function renderWorld(force = false) {
   const about = (row) => `Classe ${esc(row.class ?? "—")}${row.age ? ` · ${nf(row.age)} anos` : ""}${SEX[row.sex] ? ` · ${SEX[row.sex]}` : ""} · na Liga: ${nf(row.record?.starts ?? 0)} ${(row.record?.starts ?? 0) === 1 ? "corrida" : "corridas"}, ${nf(row.record?.wins ?? 0)} ${(row.record?.wins ?? 0) === 1 ? "vitória" : "vitórias"}${row.trophies ? `, ${nf(row.trophies)} ${row.trophies === 1 ? "troféu" : "troféus"}` : ""}`;
   const leasedOut = new Set(L.mine.map((row) => row.horseId));
   const offerable = w.registered.filter((r) => r.active && !r.atFoot && !leasedOut.has(r.horseId) && w.league?.classes?.[r.horseId]);
-  const lease =
-    `<h3>Arrendamento</h3>` +
-    `<p class="world-note">O dono cede o cavalo por ${nf(L.days)} dias; quem arrenda inscreve e monta. A inscrição e o prêmio são divididos na mesma proporção: quem fica com 40% do prêmio paga 40% da inscrição. O cavalo continua na baia do dono, que segue pagando o aluguel. Arrendar não custa nada.</p>` +
+  const leaseNote = `<p class="world-note">O dono cede o cavalo por ${nf(L.days)} dias; quem arrenda inscreve e monta. A inscrição e o prêmio são divididos na mesma proporção: quem fica com 40% do prêmio paga 40% da inscrição. O cavalo continua na baia do dono, que segue pagando o aluguel. Arrendar não custa nada.</p>`;
+  // what the player rides, and what she may take to ride, is the League's business
+  const leaseRide =
+    `<h3>Arrendamento · cavalos para montar</h3>` + leaseNote +
     (L.riding.length
       ? `<ul class="lease-list" aria-label="Cavalos que você monta">${L.riding.map((row) => `<li class="lease-row riding"><div><b>${esc(row.horse)}</b> <span class="world-tag">de ${esc(row.stable)}</span><p class="world-meta">${about(row)} · sua parte: ${nf(row.share)}% do prêmio e da inscrição · ${row.stallPaid ? `por mais ${esc(daysLeft(row.until))}` : "baia vencida: o dono precisa renovar"}</p></div><button class="tiny" type="button" data-lease-end="${esc(row.horseId)}">Devolver</button></li>`).join("")}</ul>`
       : "") +
+    (L.market.length
+      ? `<ul class="lease-list" aria-label="Cavalos para arrendar">${L.market.map((row) => `<li class="lease-row market"><div><b>${esc(row.horse)}</b> <span class="world-tag">de ${esc(row.stable)}</span><p class="world-meta">${about(row)} · ${esc(row.haras)}</p><p class="world-meta lease-cert">${row.cert ? `Certificado: ${certLine(row.cert)}` : "sem certificado"}</p></div><button class="brass" type="button" data-lease-take="${esc(row.horseId)}">Arrendar · ${nf(row.share)}% do prêmio e da inscrição</button></li>`).join("")}</ul>`
+      : `<p class="hint">Nenhum cavalo de outro haras em oferta agora.</p>`);
+  // what she offers of her own is her haras's
+  const leaseOwn =
+    `<h3>Arrendamento · seus cavalos</h3>` + leaseNote +
     (L.mine.length
       ? `<ul class="lease-list" aria-label="Seus cavalos para arrendar">${L.mine.map((row) => `<li class="lease-row"><div><b>${esc(row.horse)}</b><p class="world-meta">${row.state === "taken" ? `montado por ${esc(row.rider)} · por mais ${esc(daysLeft(row.until))}` : "em oferta, aguardando quem monte"} · ${nf(row.share)}% do prêmio e da inscrição para quem monta, ${nf(100 - row.share)}% para você</p></div><button class="tiny" type="button" data-lease-end="${esc(row.horseId)}">${row.state === "taken" ? "Encerrar" : "Retirar oferta"}</button></li>`).join("")}</ul>`
       : "") +
@@ -3154,9 +3214,7 @@ function renderWorld(force = false) {
         `<label class="lease-share">Parte de quem monta (%) <input name="share" type="number" inputmode="numeric" min="${L.band.min}" max="${L.band.max}" value="40"></label>` +
         `<button class="tiny" type="submit">Oferecer para arrendamento</button></form>`
       : "") +
-    (L.market.length
-      ? `<ul class="lease-list" aria-label="Cavalos para arrendar">${L.market.map((row) => `<li class="lease-row market"><div><b>${esc(row.horse)}</b> <span class="world-tag">de ${esc(row.stable)}</span><p class="world-meta">${about(row)} · ${esc(row.haras)}</p><p class="world-meta lease-cert">${row.cert ? `Certificado: ${certLine(row.cert)}` : "sem certificado"}</p></div><button class="brass" type="button" data-lease-take="${esc(row.horseId)}">Arrendar · ${nf(row.share)}% do prêmio e da inscrição</button></li>`).join("")}</ul>`
-      : `<p class="hint">Nenhum cavalo de outro haras em oferta agora.</p>`);
+    (!L.mine.length && !offerable.length ? `<p class="hint">Para oferecer um cavalo em arrendamento ele precisa estar registrado, com baia paga e classe na Liga.</p>` : "");
 
   const card = (h) => {
     const head = `<h4>${esc(h.name)}</h4><p class="world-meta">${h.house ? "da casa" : h.owner ? `de ${esc(h.owner)}` : "à venda"} · ${nf(h.free)} de ${nf(h.stalls)} baias livres${h.wins ? ` · ${nf(h.wins)} ${h.wins === 1 ? "vitória" : "vitórias"} na Liga` : ""}</p>`;
@@ -3175,28 +3233,41 @@ function renderWorld(force = false) {
     }
     return `<article class="world-haras${h.mine ? " mine" : ""}${h.house ? " house" : ""}" data-haras="${esc(h.id)}">${head}${rent}${foot}</article>`;
   };
-  const order = [...w.haras].sort((a, b) => Number(b.mine) - Number(a.mine) || Number(Boolean(b.owner)) - Number(Boolean(a.owner)) || Number(b.house) - Number(a.house));
-  const books = w.books.length
-    ? `<p class="world-books">${w.books.map((row) => `${esc(WORLD_KIND[row.kind] ?? row.kind)}: <b class="${row.amount >= 0 ? "in" : "out"}">${row.amount >= 0 ? "+" : "−"}${esc(stud(Math.abs(row.amount)))}</b>`).join(" · ")}</p>`
-    : "";
+  const others = w.haras.filter((h) => !h.mine).sort((a, b) => Number(Boolean(b.owner)) - Number(Boolean(a.owner)) || Number(b.house) - Number(a.house));
+  // ten haras for sale that differ in nothing but the number are one lot with a count, not ten cards
+  const lots = new Map();
+  const shown = [];
+  for (const h of others) {
+    if (h.owner || h.house || !h.price) { shown.push(card(h)); continue; }
+    const key = [h.price, h.stalls, h.free, h.rent, h.care, h.cert].join("|");
+    if (lots.has(key)) { lots.get(key).count += 1; continue; }
+    const lot = { h, count: 1, at: shown.length };
+    lots.set(key, lot);
+    shown.push(null);
+  }
+  for (const lot of lots.values()) {
+    const h = lot.h;
+    shown[lot.at] = lot.count === 1 ? card(h)
+      : `<article class="world-haras lot" data-haras="${esc(h.id)}" data-lot="${lot.count}"><h4>${nf(lot.count)} haras à venda <small>· iguais</small></h4>` +
+        `<p class="world-meta">${nf(h.stalls)} baias cada · nenhum dono ainda</p>` +
+        `<p class="world-rent"><b>${esc(stud(h.rent))}</b> por semana · cuidado na cruza <b>${esc(stud(h.care))}</b> · certificado <b>${esc(stud(h.cert))}</b> <span class="hint">(o dono muda depois)</span></p>` +
+        `<button class="brass" type="button" data-world-buy="${esc(h.id)}">Comprar ${esc(h.name)} · ${esc(stud(h.price))}</button></article>`;
+  }
 
-  const html =
+  const chip = `<p class="world-chip">Seu saldo: <b>${esc(stud(w.balance))}</b></p>`;
+  paintWorld(host,
     wallet +
     `<h3>Seus cavalos na Liga</h3>` + reg + form +
-    (mine.length ? `<h3>Seu haras</h3><p class="world-note">Aluguel recebido até agora: <b>${esc(stud(earned))}</b> · cuidado na cruza recebido: <b id="world-care-earned">${esc(stud(earnedCare))}</b> · certificados: <b id="world-cert-earned">${esc(stud(earnedCert))}</b>. Você define o aluguel entre ${nf(w.fees.rent.min)} e ${nf(w.fees.rent.max)} $STUD por semana e o cuidado na cruza entre ${nf(w.fees.care.min)} e ${nf(w.fees.care.max)} $STUD por potro e o certificado entre ${nf(w.fees.cert.min)} e ${nf(w.fees.cert.max)} $STUD.</p>` : "") +
-    lease +
     renderLeague(w) +
-    `<h3>Haras</h3><div class="world-grid">${order.map(card).join("")}</div>` +
-    books +
-    `<p class="world-supply">Token de teste em circulação: ${esc(stud(w.supply.circulating))} · queimado: ${esc(stud(w.supply.burned))} · bolsa de prêmios: ${esc(stud(w.supply.prizes))}</p>`;
-  // nothing new to show: the page keeps what it has, with whatever was chosen in it
-  if (!force && html === worldDrawn && host.innerHTML) return;
-  // a choice made in a form (which haras, which horse) outlives the redraw. Before this the
-  // register form went back to the first haras every few seconds, and the player paid the wrong one.
-  const kept = formChoices(host);
-  host.innerHTML = html;
-  worldDrawn = html;
-  restoreChoices(host, kept, force);
+    leaseRide,
+    force);
+  paintWorld(hostHaras,
+    chip +
+    (mine.length ? `<h3>Seu haras</h3><p class="world-note">Aluguel recebido até agora: <b>${esc(stud(earned))}</b> · cuidado na cruza recebido: <b id="world-care-earned">${esc(stud(earnedCare))}</b> · certificados: <b id="world-cert-earned">${esc(stud(earnedCert))}</b>. Você define o aluguel entre ${nf(w.fees.rent.min)} e ${nf(w.fees.rent.max)} $STUD por semana e o cuidado na cruza entre ${nf(w.fees.care.min)} e ${nf(w.fees.care.max)} $STUD por potro e o certificado entre ${nf(w.fees.cert.min)} e ${nf(w.fees.cert.max)} $STUD.</p>` : "") +
+    (mine.length ? `<div class="world-grid">${mine.map(card).join("")}</div>` : `<h3>Seu haras</h3><p class="hint">Você ainda não tem um haras. Quem compra um define o aluguel e os serviços, e recebe 70% de cada pagamento feito a ele.</p>`) +
+    leaseOwn +
+    `<h3>Todos os haras</h3><p class="world-note">Onde alojar um cavalo, e os que estão à venda. O registro e a renovação da baia ficam na tela <a href="#league">Liga</a>.</p><div class="world-grid">${shown.join("")}</div>`,
+    force);
 }
 document.addEventListener("click", (event) => {
   const grant = event.target.closest?.("#world-grant");
@@ -3798,7 +3869,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.81.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.82.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -4142,6 +4213,7 @@ function draw() {
   renderAlbum(v);
   renderFeats(v);
   renderStatement(v);
+  renderWallet(v);
   worldTick(v);
   recapTick(v);
   refineOdds(v);

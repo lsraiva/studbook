@@ -41,7 +41,7 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   await post('/api/world/grant', reg.token);
   await post('/api/world/register', reg.token, { horseId: horse.id, harasId: 'casa' });
   await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, reg.token);
-  await page.goto(`${base}/play#ledger`);
+  await page.goto(`${base}/play#league`);
   const panel = page.locator('#world-panel');
   await expect(panel.locator('.league-meeting').first()).toBeVisible({ timeout: 30000 });
   await expect(panel).toContainText('Próximas reuniões');
@@ -127,7 +127,7 @@ test('the league card fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const reg = await post('/api/register', null, { email: 'liga-celular@studbook.test', password: 'correct horse battery' });
   await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, reg.token);
-  await page.goto(`${base}/play#ledger`);
+  await page.goto(`${base}/play#league`);
   const panel = page.locator('#world-panel');
   // with no horse at the League the card says so; with one, it shows the meetings of its class
   // (a race of the test before this one may still be at the post, and is shown to be watched)

@@ -529,6 +529,7 @@ const DICT = new Map(Object.entries({
   "Too young to race: horses run from two.": "Novo demais para correr: os cavalos correm a partir dos dois anos.",
   "Too young to be covered: a filly breeds from two.": "Nova demais para ser coberta: a potra cria a partir dos dois anos.",
   "FIRSTS": "PRIMEIRAS CONQUISTAS",
+  "receipt": "recibo",
   "covering": "cobertura"
 }));
 
