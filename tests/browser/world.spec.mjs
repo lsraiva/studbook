@@ -5,13 +5,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The official league's world on the Ledger screen: test token, haras, registered horses. */
+/** The official league's world on its own screens (Liga, Haras) and in the ledger: test token, haras, registered horses. */
 const shots = process.env.STUDBOOK_SHOTS;
 
 test('offline there is no league panel', async ({ page }) => {
   await page.goto('/index.html#ledger');
   await expect(page.locator('#statement')).toBeVisible({ timeout: 20000 });
   await expect(page.locator('#world-panel')).toBeHidden();
+  // the League's screens are not offered where there is no League, and a link to one lands on the ledger
+  await expect(page.locator('#tab-league')).toBeHidden();
+  await expect(page.locator('#tab-haras')).toBeHidden();
+  await expect(page.locator('#wallet-gns')).toHaveText(/^₲ [\d,.]+$/);
+  await expect(page.locator('#wallet-stud')).toHaveCount(0);
+  await page.goto('/index.html#league');
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'ledger', { timeout: 20000 });
 });
 
 test.describe('online, with the world switched on', () => {
@@ -44,8 +51,10 @@ test.describe('online, with the world switched on', () => {
     page.on('pageerror', (e) => errors.push(e.message));
     const ana = await post('/api/register', null, { email: 'dona@studbook.test', password: 'correct horse battery' });
     await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, ana.token);
-    await page.goto(`${base}/play#ledger`);
+    await page.goto(`${base}/play#league`);
     const panel = page.locator('#world-panel');
+    const haras = page.locator('#haras-panel');
+    const to = (screen) => page.locator(`.tab[data-screen="${screen}"]`).click();
     await expect(panel).toBeVisible({ timeout: 20000 });
     await expect(panel.locator('.world-test')).toHaveText('teste');
     await expect(panel.locator('#world-balance')).toHaveText('0 $STUD');
@@ -54,37 +63,46 @@ test.describe('online, with the world switched on', () => {
     await panel.locator('#world-grant').click();
     await expect(panel.locator('#world-balance')).toHaveText('5,000 $STUD');
     await expect(panel.locator('#world-grant')).toHaveCount(0);
-    // thirteen haras: the house's and twelve for sale
-    await expect(panel.locator('.world-haras')).toHaveCount(13);
-    await expect(panel.locator('.world-haras.house')).toContainText('200 $STUD');
+    // the haras have a screen of their own; the League's is not shown with it
+    await to('haras');
+    await expect(haras).toBeVisible();
+    await expect(panel).toBeHidden();
+    await expect(haras.locator('.world-chip')).toContainText('5,000 $STUD');
+    await expect(haras).toContainText('Você ainda não tem um haras');
+    // thirteen haras: the house's, and twelve for sale that differ in nothing, shown as one lot
+    await expect(haras.locator('.world-haras')).toHaveCount(2);
+    await expect(haras.locator('.world-haras.lot')).toContainText('12 haras à venda');
+    await expect(haras.locator('.world-haras.house')).toContainText('200 $STUD');
     // buy the first one for sale
     // a button that spends asks twice: the first press only says what it costs and what is left
-    const buyHaras = panel.locator('[data-world-buy="h001"]');
+    const buyHaras = haras.locator('[data-world-buy="h001"]');
     await buyHaras.click();
     await expect(buyHaras).toHaveText('Confirmar · 3,000 $STUD · sobra 2,000 $STUD');
     await expect(buyHaras).toHaveClass(/armed/);
     await expect(panel.locator('#world-balance')).toHaveText('5,000 $STUD'); // nothing paid yet
     // pressing anything else takes the question back
-    await panel.locator('#world-balance').click();
-    await expect(buyHaras).toHaveText('Comprar · 3,000 $STUD');
+    await haras.locator('.world-chip').click();
+    await expect(buyHaras).toHaveText('Comprar Haras Nº 1 · 3,000 $STUD');
     await expect(panel.locator('#world-balance')).toHaveText('5,000 $STUD');
     await buyHaras.click();
     await buyHaras.click();
     await expect(panel.locator('#world-balance')).toHaveText('2,000 $STUD');
-    const mine = panel.locator('.world-haras.mine');
+    const mine = haras.locator('.world-haras.mine');
     await expect(mine).toHaveCount(1);
+    await expect(haras.locator('.world-haras.lot')).toContainText('11 haras à venda');
+    await expect(haras.locator('.world-haras.lot [data-world-buy="h002"]')).toBeVisible();
     await expect(mine).toContainText('Nenhuma baia ocupada');
     // the owner's price and name
     await mine.locator('input[name="rent"]').fill('50');
     await mine.locator('input[name="name"]').fill('Haras do Vale');
     await mine.locator('button[type="submit"]').click();
-    await expect(panel.locator('.world-haras.mine h4')).toHaveText('Haras do Vale');
-    await expect(panel.locator('.world-haras.mine .world-rent')).toContainText('50 $STUD');
+    await expect(haras.locator('.world-haras.mine h4')).toHaveText('Haras do Vale');
+    await expect(haras.locator('.world-haras.mine .world-rent')).toContainText('50 $STUD');
     // a price outside the band is refused, in Portuguese, and nothing changes
-    await panel.locator('.world-haras.mine input[name="rent"]').fill('5');
-    await panel.locator('.world-haras.mine button[type="submit"]').click();
+    await haras.locator('.world-haras.mine input[name="rent"]').fill('5');
+    await haras.locator('.world-haras.mine button[type="submit"]').click();
     await expect(page.locator('#toasts .toast').last()).toContainText('entre 20 e 200');
-    await expect(panel.locator('.world-haras.mine .world-rent')).toContainText('50 $STUD');
+    await expect(haras.locator('.world-haras.mine .world-rent')).toContainText('50 $STUD');
 
     // another player registers a horse in this haras
     const bia = await post('/api/register', null, { email: 'inquilina@studbook.test', password: 'correct horse battery' });
@@ -93,14 +111,15 @@ test.describe('online, with the world switched on', () => {
     const reg = await post('/api/world/register', bia.token, { horseId: horse.id, harasId: 'h001' });
     expect(reg.world.registered.length).toBe(1);
     await page.reload();
-    await expect(panel.locator('.world-haras.mine .world-tenants li')).toHaveCount(1, { timeout: 20000 });
-    await expect(panel.locator('.world-haras.mine')).toContainText('5 de 6 baias livres');
+    await expect(haras.locator('.world-haras.mine .world-tenants li')).toHaveCount(1, { timeout: 20000 });
+    await expect(haras.locator('.world-haras.mine')).toContainText('5 de 6 baias livres');
     await expect(panel.locator('#world-balance')).toHaveText('2,036 $STUD'); // 70% of 50, and the token the split leaves over
-    await expect(panel).toContainText('Aluguel recebido até agora: 36 $STUD');
+    await expect(haras).toContainText('Aluguel recebido até agora: 36 $STUD');
     // the tenant is named by her stable, never by her account
-    expect(await panel.innerText()).not.toContain('inquilina@');
+    expect(await haras.innerText()).not.toContain('inquilina@');
 
-    // the owner registers her own horse through the form
+    // the owner registers her own horse through the form, on the League's screen
+    await to('league');
     await panel.locator('#world-register select[name="haras"]').selectOption('h001');
     // the choice outlives the panel's own redraws (QA round 10: it went back to the first haras
     // every few seconds, and the player registered at the wrong one)
@@ -115,6 +134,26 @@ test.describe('online, with the world switched on', () => {
     await expect(panel.locator('table[aria-label="Cavalos registrados"] tbody tr')).toHaveCount(1);
     await expect(panel.locator('table[aria-label="Cavalos registrados"]')).toContainText('Haras do Vale');
     await expect(panel.locator('#world-balance')).toHaveText('1,922 $STUD'); // 100 burned, and the 14 of the rent that is not hers (7 + 5 + 2)
+    // the ledger: both balances side by side, and one statement with the League's movements in it
+    await to('ledger');
+    await expect(panel).toBeHidden();
+    await expect(page.locator('#wallet-gns')).toHaveText(/^₲ [\d,.]+$/);
+    await expect(page.locator('#wallet-stud')).toHaveText('1,922 $STUD');
+    const studs = page.locator('#statement-stud');
+    await expect(studs.locator('table[aria-label="Extrato em $STUD"] tbody tr')).toHaveCount(5); // faucet, haras, registry, stall, rent received
+    await expect(studs).toContainText(/Compra de haras\s*−3,000 \$STUD/);
+    await expect(studs).toContainText(/Aluguel recebido\s*\+36 \$STUD/); // the tenant's week
+    await expect(studs).toContainText(/Aluguel de baia\s*−14 \$STUD/); // her own stall: what does not come back to her
+    await expect(studs.locator('tfoot')).toContainText('+1,922 $STUD'); // the statement adds up to the balance
+    await expect(studs.locator('.world-supply')).toContainText('em circulação');
+    await expect(studs.locator('.world-supply')).toContainText('dos quais');
+    if (shots) await page.screenshot({ path: `${shots}/ledger.png`, fullPage: true });
+    if (shots) { await to('haras'); await page.screenshot({ path: `${shots}/haras.png`, fullPage: true }); await to('league'); await page.screenshot({ path: `${shots}/league.png`, fullPage: true }); await to('ledger'); }
+    // what was the everyday game's and sat in the ledger is where it belongs
+    await expect(page.locator('#standings')).toBeHidden();
+    await to('ranking');
+    await expect(page.locator('#standings')).toBeVisible();
+    await expect(page.locator('#rivals')).toBeVisible();
     if (shots) await page.screenshot({ path: `${shots}/world.png`, fullPage: true });
     expect(errors).toEqual([]);
   });
@@ -124,8 +163,8 @@ test.describe('online, with the world switched on', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const reg = await post('/api/register', null, { email: 'celular@studbook.test', password: 'correct horse battery' });
     await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, reg.token);
-    await page.goto(`${base}/play#ledger`);
-    const panel = page.locator('#world-panel');
+    await page.goto(`${base}/play#haras`);
+    const panel = page.locator('#haras-panel');
     await expect(panel.locator('.world-haras').first()).toBeVisible({ timeout: 20000 });
     const box = await panel.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
@@ -165,11 +204,11 @@ test.describe('online, with the world switched on', () => {
     await post('/api/world/haras/care', dona.token, { harasId: 'h005', fee: 60 });
     await post('/api/world/register', cria.token, { horseId: mare.id, harasId: 'h005' });
     await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, cria.token);
-    await page.goto(`${base}/play#ledger`);
+    await page.goto(`${base}/play#league`);
     const panel = page.locator('#world-panel');
     const care = panel.locator(`[data-world-care="${mare.id}"]`);
     await expect(care).toHaveText('Cuidado na cruza · 60 $STUD', { timeout: 20000 });
-    await expect(panel.locator('.world-haras[data-haras="h005"] .world-rent')).toContainText('cuidado na cruza 60 $STUD');
+    await expect(page.locator('#haras-panel .world-haras[data-haras="h005"] .world-rent')).toContainText('cuidado na cruza 60 $STUD');
     const before = await panel.locator('#world-balance').innerText();
     await care.click();
     await expect(care).toHaveText(/^Confirmar · 60 \$STUD · sobra /);
@@ -178,7 +217,7 @@ test.describe('online, with the world switched on', () => {
     await expect(panel.locator('.world-tag.care')).toHaveText('cuidado na cruza pago');
     await expect(care).toHaveCount(0);
     await expect(panel.locator('#world-balance')).not.toHaveText(before);
-    await expect(panel.locator('.world-books')).toContainText('Cuidado na cruza: −60 $STUD');
+    await expect(page.locator('#statement-stud')).toContainText(/Cuidado na cruza\s*−60 \$STUD/);
     // a certificate: the haras signs the horse's rating, class and best courses
     const certify = panel.locator(`[data-world-certify="${mare.id}"]`);
     await expect(certify).toHaveText('Certificar · 50 $STUD');
@@ -189,14 +228,14 @@ test.describe('online, with the world switched on', () => {
     await expect(panel.locator('.cert-list li')).toContainText(/nota \d,\d\d · Classe [ABC] · melhores pistas: /);
     await expect(panel.locator('.cert-list li')).toContainText('Haras Nº 5');
     await expect(panel.locator(`[data-world-certify="${mare.id}"]`)).toHaveText('Novo certificado · 50 $STUD');
-    await expect(panel.locator('.world-books')).toContainText('Certificados: −50 $STUD');
+    await expect(page.locator('#statement-stud')).toContainText(/Certificados\s*−50 \$STUD/);
     if (shots) await panel.screenshot({ path: `${shots}/world-care.png` });
     // the owner's side: what the care earned her, and the fee she can change
     const other = await page.context().browser().newContext();
     const owner = await other.newPage();
     await owner.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, dona.token);
-    await owner.goto(`${base}/play#ledger`);
-    const mine = owner.locator('#world-panel');
+    await owner.goto(`${base}/play#haras`);
+    const mine = owner.locator('#haras-panel');
     await expect(mine.locator('#world-care-earned')).toHaveText('42 $STUD', { timeout: 20000 });
     await expect(mine.locator('#world-cert-earned')).toHaveText('36 $STUD');
     const form = mine.locator('form[data-world-haras="h005"]');
@@ -218,7 +257,7 @@ test.describe('online, with the world switched on', () => {
     await post('/api/world/grant', reg.token);
     await post('/api/world/register', reg.token, { horseId: horse.id, harasId: 'casa' });
     await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, reg.token);
-    await page.goto(`${base}/play#ledger`);
+    await page.goto(`${base}/play#league`);
     const panel = page.locator('#world-panel');
     const tag = panel.locator('.world-tag.league');
     await expect(tag).toContainText('na Liga', { timeout: 20000 });
@@ -233,13 +272,13 @@ test.describe('online, with the world switched on', () => {
     await expect(enter).toHaveText('na Liga');
     await expect(enter).toHaveAttribute('title', /Liga Oficial/);
     // home, and back
-    await page.locator('.tab[data-screen="ledger"]').click();
+    await page.locator('.tab[data-screen="league"]').click();
     await panel.locator(`[data-league-home="${horse.id}"]`).click();
     await expect(panel.locator('.world-tag', { hasText: 'em casa' })).toBeVisible();
     await expect(panel.locator('.world-tag.league')).toHaveCount(0);
     await page.locator('.tab[data-screen="yard"]').click();
     await expect(page.locator(`#yard-cards [data-horse-act="enter"][data-horse-id="${horse.id}"]`)).toBeEnabled({ timeout: 20000 });
-    await page.locator('.tab[data-screen="ledger"]').click();
+    await page.locator('.tab[data-screen="league"]').click();
     await panel.locator(`[data-league-away="${horse.id}"]`).click();
     await expect(panel.locator('.world-tag.league')).toContainText('na Liga');
     expect(errors).toEqual([]);

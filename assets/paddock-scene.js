@@ -5,7 +5,7 @@
  *
  * Purely decorative: it reads a list of horses and never touches game state.
  */
-import { coatPortrait } from "./coat-portrait.js?v=0.81.0"; // same URL as ui.js: one module, one cache
+import { coatPortrait } from "./coat-portrait.js?v=0.82.0"; // same URL as ui.js: one module, one cache
 
 const HORIZON = 0.54; // the fence line in the painted plates (paddock-day/dusk), as a fraction of height
 const NEAR = 0.97; // the lowest ground a hoof may stand on

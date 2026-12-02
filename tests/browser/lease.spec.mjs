@@ -48,8 +48,8 @@ test('an owner offers a horse, a rider takes it and can enter it; the owner sees
   const owner = await other.newPage();
   owner.on('pageerror', (e) => errors.push(e.message));
   await signIn(owner, dona.token);
-  await owner.goto(`${base}/play#ledger`);
-  const mine = owner.locator('#world-panel');
+  await owner.goto(`${base}/play#haras`);
+  const mine = owner.locator('#haras-panel');
   const offer = mine.locator('#lease-offer');
   await expect(offer).toBeVisible({ timeout: 30000 });
   await offer.locator('input[name="share"]').fill('95');
@@ -63,7 +63,7 @@ test('an owner offers a horse, a rider takes it and can enter it; the owner sees
 
   // the rider finds it and takes it
   await signIn(page, joq.token);
-  await page.goto(`${base}/play#ledger`);
+  await page.goto(`${base}/play#league`);
   const panel = page.locator('#world-panel');
   const lot = panel.locator('.lease-row.market');
   await expect(lot).toHaveCount(1, { timeout: 30000 });
@@ -81,7 +81,7 @@ test('an owner offers a horse, a rider takes it and can enter it; the owner sees
 
   // the owner sees who rides it, and it is no longer hers to enter
   await expect(mine.locator('.lease-row').first()).toContainText('montado por', { timeout: 30000 });
-  await expect(mine.locator('form.league-enter')).toHaveCount(0);
+  await expect(owner.locator('#world-panel form.league-enter')).toHaveCount(0);
   if (shots) await mine.screenshot({ path: `${shots}/lease-owner.png` });
 
   // the rider gives it back
@@ -103,7 +103,7 @@ test('the leasing section fits a phone', async ({ page }) => {
     await post('/api/world/lease/offer', dona.token, { horseId: horse.id, share: 40 });
   }
   await signIn(page, joq.token);
-  await page.goto(`${base}/play#ledger`);
+  await page.goto(`${base}/play#league`);
   const panel = page.locator('#world-panel');
   await expect(panel.locator('.lease-row.market').first()).toBeVisible({ timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);

@@ -286,6 +286,8 @@
       body[data-screen="horses"] .panel[data-when~="horses"],
       body[data-screen="shop"] .panel[data-when~="shop"],
       body[data-screen="ranking"] .panel[data-when~="ranking"],
+      body[data-screen="league"] .panel[data-when~="league"],
+      body[data-screen="haras"] .panel[data-when~="haras"],
       body[data-screen="ledger"] .panel[data-when~="ledger"] { display: block; }
       .entry { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.45rem 0.6rem; margin-bottom: 0.4rem; background: var(--panel); }
       .entry .who { font-size: 0.85rem; }
@@ -2109,16 +2111,16 @@
       .world-eyebrow { font-size: var(--step--1); color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
       .world-note, .world-supply, .world-books { color: var(--dim); font-size: var(--step--1); margin: var(--space-2) 0; }
       .world-books b.in { color: var(--green); } .world-books b.out { color: var(--red); }
-      #world h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--step-1); }
-      #world table { width: 100%; } #world tr.lapsed td { color: var(--red); }
+      .world-host h3 { margin: var(--space-5) 0 var(--space-2); font-size: var(--step-1); }
+      .world-host table { width: 100%; } .world-host tr.lapsed td { color: var(--red); }
       /* on a phone the registered horses are a list, not a table: a horse, then what is said of it, then its buttons */
       @media (max-width: 640px) {
-        #world table[aria-label="Cavalos registrados"], #world table[aria-label="Cavalos registrados"] tbody { display: block; }
-        #world table[aria-label="Cavalos registrados"] thead { display: none; }
-        #world table[aria-label="Cavalos registrados"] tr { display: grid; gap: var(--space-1); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
-        #world table[aria-label="Cavalos registrados"] th, #world table[aria-label="Cavalos registrados"] td { display: block; padding: 0; border: 0; text-align: left; min-width: 0; }
-        #world table[aria-label="Cavalos registrados"] td:last-child { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-        #world td .tiny + .tiny { margin-left: 0; }
+        .world-host table[aria-label="Cavalos registrados"], .world-host table[aria-label="Cavalos registrados"] tbody { display: block; }
+        .world-host table[aria-label="Cavalos registrados"] thead { display: none; }
+        .world-host table[aria-label="Cavalos registrados"] tr { display: grid; gap: var(--space-1); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+        .world-host table[aria-label="Cavalos registrados"] th, .world-host table[aria-label="Cavalos registrados"] td { display: block; padding: 0; border: 0; text-align: left; min-width: 0; }
+        .world-host table[aria-label="Cavalos registrados"] td:last-child { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+        .world-host td .tiny + .tiny { margin-left: 0; }
         .world-tag { white-space: normal; margin-left: 0; margin-right: var(--space-1); }
       }
       .world-form, .world-owner { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: end; margin-top: var(--space-3); }
@@ -2127,9 +2129,9 @@
       /* a select is as wide as its longest option unless told otherwise: on a phone that pushed the page wide */
       .world-form label { flex: 1 1 12rem; max-width: 100%; }
       .world-form select { width: 100%; min-width: 0; }
-      #world { min-width: 0; overflow-wrap: anywhere; }
+      .world-host { min-width: 0; overflow-wrap: anywhere; }
       /* a long label on a button wraps instead of widening the page */
-      #world button { max-width: 100%; white-space: normal; }
+      .world-host button { max-width: 100%; white-space: normal; }
       .world-form > button { flex: 1 1 100%; }
       .world-owner input[name="rent"], .world-owner input[name="care"] { width: 6rem; }
       .world-tag { display: inline-block; margin-left: var(--space-1); padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: 999px; font-size: var(--step--1); font-weight: 400; color: var(--muted); white-space: nowrap; }
@@ -2144,8 +2146,8 @@
       .trophy-hall-title { margin: var(--space-3) 0 0; font-size: var(--step-0); }
       .cert-list { margin: var(--space-2) 0; padding-left: 1.1rem; font-size: var(--step--1); color: var(--muted); display: grid; gap: var(--space-1); }
       .world-owner input[name="cert"] { width: 6rem; }
-      #world tr.at-foot td { color: var(--muted); }
-      #world td .tiny + .tiny { margin-left: var(--space-2); }
+      .world-host tr.at-foot td { color: var(--muted); }
+      .world-host td .tiny + .tiny { margin-left: var(--space-2); }
       .month-prize { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); margin-bottom: var(--space-3); }
       .month-prize b { display: block; font-size: var(--step-2); color: var(--brass); }
       .month-prize .world-note { margin-bottom: 0; }
@@ -2184,7 +2186,18 @@
       .league-result ol { margin: var(--space-2) 0 0; padding-left: 1.3rem; display: grid; gap: 2px; }
       .league-result li span { color: var(--dim); font-size: var(--step--1); }
       .league-result li em { font-style: normal; color: var(--brass); float: right; font-variant-numeric: tabular-nums; }
-      .league-result li.mine b, #world tr.mine th { color: var(--brass); }
+      .league-result li.mine b, .world-host tr.mine th { color: var(--brass); }
 
 /* a button that spends asks twice: armed, it says what will be paid and what is left */
 button.armed, button.tiny.armed, button.brass.armed { background: var(--note-bg); border-color: var(--brass); color: var(--cream); outline: 2px solid var(--brass); outline-offset: 1px; white-space: normal; }
+
+/* the ledger opens with what the player holds, in both currencies */
+.wallet-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+.wallet-grid > div { border: 1px solid var(--line); border-radius: 10px; padding: var(--space-3); background: var(--panel2); min-width: 0; }
+.wallet-grid b { display: block; font-size: var(--step-2); color: var(--brass); font-variant-numeric: tabular-nums; }
+.world-chip { margin: 0 0 var(--space-3); color: var(--muted); }
+.world-chip b { color: var(--brass); font-variant-numeric: tabular-nums; }
+.world-haras.lot h4 small { font-weight: normal; color: var(--muted); }
+#statement-stud h3 { margin-top: var(--space-5); }
+#statement-stud td { text-align: right; font-variant-numeric: tabular-nums; }
+#statement-stud tr.in td { color: var(--green); } #statement-stud tr.out td { color: var(--red); }
