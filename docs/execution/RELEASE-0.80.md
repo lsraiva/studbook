@@ -1,6 +1,6 @@
 # Release 0.80.0 — the month's prize for everybody who scored, and a leased horse's entry fee shared
 
-State: **not deployed** (branch `feat/prize-for-all-20261202`).
+State: **deployed** 2026-12-02 to `studbook-luann` (gru), revision `15b8e06` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261202T151236Z` (SHA256 `f27fbf4d…feef`, matched on the machine), restore tested: 32 accounts, 1,091 horses, 0 problems; no entry was held at the time, and calling off every open meeting on the restored world returned every fee and passed the audit. Two leases were taken in production (a QA round): their next entries are shared. December had six stables on the table; under the new rule all six would be paid.
 
 Third release of phase 1 of the app's plan. Two rules the economy study found unfair to the player who is not at the top. Test token only.
 
