@@ -29,8 +29,8 @@ test('the horse sheet opens the official card, in three poses, and saves it as a
   await poses.nth(2).click();
   await expect.poll(() => page.evaluate(() => window.__studbookRegistry?.pose), { timeout: 30000 }).toBe('gallop');
   await expect(poses.nth(2)).toHaveAttribute('aria-pressed', 'true');
-  const second = await stage.locator('canvas.registry-canvas').evaluate((c) => c.toDataURL('image/jpeg', 0.3).length);
-  expect(second).not.toBe(first); // another picture
+  // another picture: the pose is named before its plate is drawn, so the canvas is given time to change
+  await expect.poll(() => stage.locator('canvas.registry-canvas').evaluate((c) => c.toDataURL('image/jpeg', 0.3).length), { timeout: 20000 }).not.toBe(first);
   if (shots) await page.screenshot({ path: `${shots}/registry-overlay.png` });
   // it fits the screen: nothing of the card or its buttons is cut off
   const box = await stage.locator('.registry-frame').boundingBox();
