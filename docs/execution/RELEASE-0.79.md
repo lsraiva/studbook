@@ -1,6 +1,6 @@
 # Release 0.79.0 — a race for every class at every slot, and divisions
 
-State: **not deployed** (branch `feat/league-divisions-20261202`).
+State: **deployed** 2026-12-02 to `studbook-luann` (gru), revision `aca5609c6e6b4a4e58d5b61a3d4ef486317f7822`. Pre-deploy backup `20261202T070831Z` (SHA256 `8d0fc356…734e`, matched on the machine), restore tested: 30 accounts, 973 horses, 0 problems; on the restored world the new card was added without moving a balance and the audit passed. After the deploy: twelve meetings of the new kind on the card (three a slot), the world as it was (45,000 minted, 0 emitted, 2,312 burned, audit true).
 
 Second release of phase 1 of the app's plan: the League that works. Test token only.
 
