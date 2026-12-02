@@ -2,6 +2,8 @@
  * The official league (stage 2 of docs/MONETIZATION-PLAN.md): meetings every player shares.
  *
  * A meeting is one race, at a set time, for one class of horse over one of the seven courses.
+ * Every time slot has a meeting for each class, so a horse of any class has a race at every slot;
+ * and a meeting with more entries than a field holds is divided into as many races as it needs.
  * A player enters a registered horse that has a paid stall, for an entry fee in the test token.
  * The fees are held until the race is run, then:
  *
@@ -35,7 +37,7 @@ export const SUBSIDY_SHARE = 0.05;  // of what the prize pool holds
 export const SUBSIDY_CAP = 200;
 export const POINTS = Object.freeze([10, 6, 4, 2]);
 export const FIELD = 8;             // runners in a meeting, the house filling what players leave
-export const MAX_HUMANS = 8;
+export const MAX_ENTRIES = 64;       // entries one class takes in one slot: eight divisions
 export const CLASSES = Object.freeze(["C", "B", "A"]);
 export const GOINGS = Object.freeze(["sprint", "mile", "classic", "flying", "yielding", "staying", "heavy"]);
 export const KEEP_RUN = 24;         // settled meetings kept for the record
@@ -80,9 +82,13 @@ export function classOf(value) {
 }
 export const classRange = (name) => ({ C: [0, 5], B: [5, 6.5], A: [6.5, 99] }[name]);
 
-/** The meeting of a time slot: which class, which course, when entries close and when it is off. */
-export function meetingOf(slot, { every, closeBefore }) {
-  return { id: `L${slot}`, slot, class: CLASSES[slot % CLASSES.length], going: GOINGS[slot % GOINGS.length], startsAt: slot * every, closesAt: slot * every - closeBefore };
+/**
+ * The meeting of a time slot for one class: its course, when entries close and when it is off.
+ * The three classes of a slot run over different courses, and the courses take turns from slot to slot.
+ */
+export function meetingOf(slot, cls, { every, closeBefore }) {
+  const index = Math.max(0, CLASSES.indexOf(cls));
+  return { id: `L${slot}-${cls}`, slot, class: cls, going: GOINGS[(slot + index * 2) % GOINGS.length], startsAt: slot * every, closesAt: slot * every - closeBefore };
 }
 const league = (world) => world.league ?? { meetings: [], points: {}, record: {} };
 const monthOf = (ms) => new Date(ms).toISOString().slice(0, 7);
@@ -93,13 +99,17 @@ export function ensureMeetings(world, now, { every = HOUR / 4, closeBefore = 60_
   const first = Math.floor(now / every) + 1;
   const missing = [];
   for (let slot = first; slot < first + ahead; slot += 1) {
-    const meeting = meetingOf(slot, { every, closeBefore });
-    if (!have.has(meeting.id) && meeting.closesAt > now) missing.push({ ...meeting, state: "open", entries: [] });
+    for (const cls of CLASSES) {
+      const meeting = meetingOf(slot, cls, { every, closeBefore });
+      if (!have.has(meeting.id) && meeting.closesAt > now) missing.push({ ...meeting, state: "open", entries: [] });
+    }
   }
-  if (!missing.length && world.league) return world;
+  // a meeting nobody entered and that was called off is of no interest to anybody: it is not kept
+  const idle = league(world).meetings.some((m) => m.state === "void" && !m.entries.length);
+  if (!missing.length && !idle && world.league) return world;
   const next = structuredClone(world);
   next.league = league(next);
-  next.league.meetings = [...next.league.meetings, ...missing].sort((a, b) => a.startsAt - b.startsAt);
+  next.league.meetings = [...next.league.meetings.filter((m) => !(m.state === "void" && !m.entries.length)), ...missing].sort((a, b) => a.startsAt - b.startsAt || CLASSES.indexOf(a.class) - CLASSES.indexOf(b.class) || (a.id < b.id ? -1 : 1));
   // the record keeps the last KEEP_RUN meetings that were run or called off
   const done = next.league.meetings.filter((m) => m.state === "run" || m.state === "void");
   const drop = new Set(done.slice(0, Math.max(0, done.length - KEEP_RUN)).map((m) => m.id));
@@ -124,8 +134,10 @@ export function enter(world, { userId, horseId, value, meetingId, now, left = nu
   if (!away) refuse("that horse is at home: send it to the League to enter it", "home");
   if (left !== null && left <= 0) refuse("that horse has run its career in the League", "career");
   if (classOf(value) !== meeting.class) refuse(`that meeting is for class ${meeting.class} horses`, "class");
-  if (meeting.entries.some((e) => e.userId === userId)) refuse("one horse per stable in a meeting", "one");
-  if (meeting.entries.length >= MAX_HUMANS) refuse("that meeting is full", "full");
+  // a player rides one race at a time, so a stable has one horse in a slot, whatever its class
+  const sameSlot = (m) => (m.slot ?? m.id) === (meeting.slot ?? meeting.id) && (m.state === "open" || m.state === "posted");
+  if (league(world).meetings.some((m) => sameSlot(m) && m.entries.some((e) => e.userId === userId))) refuse("one horse per stable in a meeting", "one");
+  if (meeting.entries.length >= MAX_ENTRIES) refuse("that meeting is full", "full");
   if (league(world).meetings.some((m) => (m.state === "open" || m.state === "posted") && m.entries.some((e) => e.horseId === horseId))) refuse("that horse is already entered in a meeting", "entered");
   const next = structuredClone(world);
   move(next, userId, "stakes", ENTRY_FEE, "entry");
@@ -155,6 +167,35 @@ export function scratch(world, meetingId, userId) {
   const mine = meetingOfId(next, meetingId);
   mine.entries = mine.entries.filter((e) => e.userId !== userId);
   return next;
+}
+
+/**
+ * A meeting with more entries than a field holds is divided into as many races as it needs, the
+ * entries dealt evenly between them (nine are five and four, never eight and one). The first
+ * keeps the meeting's id; the others take it with ".2", ".3"... Each is then a meeting of its own.
+ * Returns the same world if there is nothing to divide.
+ */
+export function divide(world, meetingId) {
+  const meeting = meetingOfId(world, meetingId);
+  if (meeting.state !== "open" || meeting.entries.length <= FIELD) return world;
+  const parts = Math.ceil(meeting.entries.length / FIELD);
+  const next = structuredClone(world);
+  const first = meetingOfId(next, meetingId);
+  const all = first.entries;
+  const fields = Array.from({ length: parts }, () => []);
+  all.forEach((entry, index) => fields[index % parts].push(entry));
+  first.entries = fields[0];
+  first.divisions = parts;
+  first.division = 1;
+  const extra = fields.slice(1).map((entries, index) => ({ ...first, id: `${meetingId}.${index + 2}`, division: index + 2, entries }));
+  const at = next.league.meetings.indexOf(first);
+  next.league.meetings.splice(at + 1, 0, ...extra);
+  return next;
+}
+/** The division of a meeting a player's horse is in, or the meeting itself. */
+export function divisionFor(world, meetingId, userId) {
+  const all = league(world).meetings.filter((m) => m.id === meetingId || m.id.startsWith(`${meetingId}.`));
+  return (all.find((m) => m.entries.some((e) => e.userId === userId)) ?? all.find((m) => m.id === meetingId) ?? null)?.id ?? meetingId;
 }
 
 /** Entries are closed: the meeting goes to post, or is called off if nobody entered. */
@@ -327,6 +368,9 @@ export function leagueView(world, userId, { now, nameOf = () => null } = {}) {
   const last = lastMonth ? l.closed[lastMonth] : null;
   const card = (m) => ({
     id: m.id,
+    slot: m.slot ?? null,
+    division: m.division ?? null,
+    divisions: m.divisions ?? null,
     class: m.class,
     going: m.going,
     startsAt: m.startsAt,

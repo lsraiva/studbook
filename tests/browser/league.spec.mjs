@@ -55,11 +55,14 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   // each meeting names its class, its course and when it is off
   await expect(panel.locator('.league-meeting h4').first()).toContainText(/Classe [ABC] · /);
   await expect(panel.locator('.league-meeting .countdown').first()).toBeVisible();
-  // the meeting of this horse's class offers the entry; the others say why not
+  // every slot has a race of this horse's class, so the entry is offered at once; the card shows
+  // only the meetings of her horse's class
+  await expect(panel.locator('form.league-enter').first()).toBeVisible({ timeout: 30000 });
+  const classes = await panel.locator('.league-meeting h4').allInnerTexts();
+  expect(new Set(classes.map((t) => t.slice(0, 8))).size).toBe(1);
+  await expect(panel).toContainText('há uma corrida para cada classe');
   // (the furthest one on the card, so entries are still open by the time the button is pressed)
-  await expect(panel.locator('form.league-enter').first()).toBeVisible({ timeout: 90000 });
   const form = panel.locator('form.league-enter').last();
-  await expect(panel.locator('.league-meeting .hint', { hasText: 'sem cavalo seu desta classe' }).first()).toBeVisible();
   const balance = () => panel.locator('#world-balance').innerText();
   const before = await balance();
   await form.locator('button[type="submit"]').click();
@@ -79,7 +82,7 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   await expect.poll(async () => parseFloat(await page.locator('.rs-clock').textContent()), { timeout: 40000 }).toBeGreaterThan(3);
   for (let i = 0; i < 12; i += 1) {
     const button = reins.locator(i % 2 ? '.rs-order-hold' : '.rs-order-push');
-    if (await button.isEnabled()) await button.click();
+    if (await button.isEnabled()) await button.click({ timeout: 2000 }).catch(() => {}); // the button may close between the look and the click
     await page.waitForTimeout(700);
     if ((await reins.locator('.rs-ride-state').textContent()) === 'Você está montando') break;
   }
@@ -122,8 +125,18 @@ test('the league card fits a phone', async ({ page }) => {
   await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, reg.token);
   await page.goto(`${base}/play#ledger`);
   const panel = page.locator('#world-panel');
+  // with no horse at the League the card says so; with one, it shows the meetings of its class
+  await expect(panel.locator('#league-none')).toContainText('Registre um cavalo', { timeout: 30000 });
+  const horse = reg.state.view.horses.find((h) => !h.retired && h.age >= 2);
+  await post('/api/world/grant', reg.token);
+  await post('/api/world/register', reg.token, { horseId: horse.id, harasId: 'casa' });
   await expect(panel.locator('.league-meeting').first()).toBeVisible({ timeout: 30000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  // the registered horse's row, with its tags and buttons, stays inside the screen too
+  for (const node of await panel.locator('table[aria-label="Cavalos registrados"] tr, table[aria-label="Cavalos registrados"] button, .world-tag').all()) {
+    const box = await node.boundingBox();
+    if (box) expect(box.x + box.width).toBeLessThanOrEqual(390);
+  }
   for (const card of await panel.locator('.league-meeting').all()) {
     const box = await card.boundingBox();
     expect(box.x + box.width).toBeLessThanOrEqual(390);
