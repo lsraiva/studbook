@@ -50,6 +50,20 @@ export const MONTH_BURN_RATIO = 1;   // the prize gives back what the month burn
 export const MONTH_PLACES = 10;     // stables that share the pool, in proportion to their points
 export const KEEP_MONTHS = 12;
 /**
+ * A horse's career in the League is counted in starts, not in the time of its owner's room: one
+ * year for every STARTS_PER_YEAR starts. It runs while that League age is within the limit its
+ * sex has in the game, and then its career is over.
+ *   age      the horse's age in its room (it does not move while the horse is away)
+ *   limit    the last age at which its sex races (10 for a stallion, 12 for a mare)
+ *   starts   League starts so far
+ *   applied  League years already written to its room age (when it came home before)
+ */
+export const STARTS_PER_YEAR = 6;
+export const yearsRun = (starts) => Math.floor((Number(starts) || 0) / STARTS_PER_YEAR);
+export const leagueAge = ({ age, starts = 0, applied = 0 }) => age + yearsRun(starts) - applied;
+export const startsLeft = ({ age, limit, starts = 0, applied = 0 }) => Math.max(0, STARTS_PER_YEAR * (limit - age + applied + 1) - (Number(starts) || 0));
+
+/**
  * Trophies: marks of what was done in the league, kept for good. They move no token and change
  * no horse. A race trophy belongs to the horse and to whoever rode it (and names its owner, when
  * it ran on lease); a month's trophy belongs to the stable.
@@ -96,7 +110,7 @@ export function ensureMeetings(world, now, { every = HOUR / 4, closeBefore = 60_
 const meetingOfId = (world, id) => league(world).meetings.find((m) => m.id === id) ?? refuse("no such meeting", "meeting");
 
 /** Enter a registered horse in a meeting: the fee is held until the race is run. */
-export function enter(world, { userId, horseId, value, meetingId, now }) {
+export function enter(world, { userId, horseId, value, meetingId, now, left = null, away = true }) {
   const meeting = meetingOfId(world, meetingId);
   if (meeting.state !== "open" || now >= meeting.closesAt) refuse("entries for that meeting are closed", "closed");
   const stall = world.stalls.find((s) => s.horseId === horseId);
@@ -107,6 +121,8 @@ export function enter(world, { userId, horseId, value, meetingId, now }) {
   if (leased && stall.userId === userId) refuse("that horse is leased out: its rider enters it", "leased");
   if (leased ? leased.rider !== userId : stall.userId !== userId) refuse("that horse is not registered", "registered");
   if (stall.until <= meeting.startsAt) refuse("the horse's stall is not paid up to the day of the race", "stall");
+  if (!away) refuse("that horse is at home: send it to the League to enter it", "home");
+  if (left !== null && left <= 0) refuse("that horse has run its career in the League", "career");
   if (classOf(value) !== meeting.class) refuse(`that meeting is for class ${meeting.class} horses`, "class");
   if (meeting.entries.some((e) => e.userId === userId)) refuse("one horse per stable in a meeting", "one");
   if (meeting.entries.length >= MAX_HUMANS) refuse("that meeting is full", "full");

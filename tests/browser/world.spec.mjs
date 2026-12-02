@@ -184,4 +184,39 @@ test.describe('online, with the world switched on', () => {
     await other.close();
     expect(errors).toEqual([]);
   });
+  test('a registered horse is away at the League, and comes home and goes back from the panel', async ({ page }) => {
+    test.setTimeout(120000);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    const reg = await post('/api/register', null, { email: 'carreira-ui@studbook.test', password: 'correct horse battery' });
+    const horse = reg.state.view.horses.find((h) => !h.retired && h.age >= 2);
+    await post('/api/world/grant', reg.token);
+    await post('/api/world/register', reg.token, { horseId: horse.id, harasId: 'casa' });
+    await page.addInitScript((token) => { localStorage.setItem('hf:studbook:token', token); localStorage.setItem('studbook:rode', '1'); }, reg.token);
+    await page.goto(`${base}/play#ledger`);
+    const panel = page.locator('#world-panel');
+    const tag = panel.locator('.world-tag.league');
+    await expect(tag).toContainText('na Liga', { timeout: 20000 });
+    await expect(tag).toContainText(`${horse.age} anos`);
+    await expect(tag).toContainText(/\d+ largadas restantes/);
+    await expect(panel).toContainText('Carreira na Liga');
+    if (shots) await panel.screenshot({ path: `${shots}/world-career.png` });
+    // in the yard its buttons are off, and say why
+    await page.locator('.tab[data-screen="yard"]').click();
+    const enter = page.locator(`#yard-cards [data-horse-act="enter"][data-horse-id="${horse.id}"]`);
+    await expect(enter).toBeDisabled({ timeout: 20000 });
+    await expect(enter).toHaveText('na Liga');
+    await expect(enter).toHaveAttribute('title', /Liga Oficial/);
+    // home, and back
+    await page.locator('.tab[data-screen="ledger"]').click();
+    await panel.locator(`[data-league-home="${horse.id}"]`).click();
+    await expect(panel.locator('.world-tag', { hasText: 'em casa' })).toBeVisible();
+    await expect(panel.locator('.world-tag.league')).toHaveCount(0);
+    await page.locator('.tab[data-screen="yard"]').click();
+    await expect(page.locator(`#yard-cards [data-horse-act="enter"][data-horse-id="${horse.id}"]`)).toBeEnabled({ timeout: 20000 });
+    await page.locator('.tab[data-screen="ledger"]').click();
+    await panel.locator(`[data-league-away="${horse.id}"]`).click();
+    await expect(panel.locator('.world-tag.league')).toContainText('na Liga');
+    expect(errors).toEqual([]);
+  });
 });

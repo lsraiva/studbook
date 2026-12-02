@@ -42,6 +42,9 @@ import {
   applyAction,
   scorePopulation,
   horseById,
+  leagueAway,
+  STALLION_MAX_AGE,
+  MARE_MAX_AGE,
   meta,
   runRound,
   book,
@@ -287,6 +290,7 @@ async function leagueTick(now) {
   try {
     await worldChange((w) => League.ensureMeetings(w, now, leagueOpts));
     await worldChange((w) => Lease.sweep(w, now));
+    await syncLeagueHorses(now);
     await worldChange((w) => League.closeMonth(w, now));
     for (const meeting of world.league.meetings) {
       // a meeting at the post that nobody is running: the server restarted, or the race failed
@@ -373,6 +377,49 @@ function keptHorse(userId, horseId) {
   const stable = room ? stableOf(room.state, userId) : null;
   return stable?.horses.includes(horseId) ? horseById(room.state, horseId) : null;
 }
+/** A horse's career in the League: its starts, its League age and how many starts it has left. */
+function careerOf(horse, horseId) {
+  const starts = world.league?.record?.[horseId]?.starts ?? 0;
+  const applied = (world.registry ?? {})[horseId]?.yearsHome ?? 0;
+  const limit = horse.sex === "M" ? STALLION_MAX_AGE : MARE_MAX_AGE;
+  return { starts, applied, limit, age: League.leagueAge({ age: horse.age, starts, applied }), left: League.startsLeft({ age: horse.age, limit, starts, applied }) };
+}
+/**
+ * Every registered horse is where the world says it is. With a paid stall, of racing age, with
+ * starts left and not brought home by its owner, it is away at the League: out of its room's
+ * time (assets/engine.js, leagueAway). Otherwise it is home, and the years it ran in the League
+ * are written to its age as it arrives. A room at the post is left alone until its race is over,
+ * and a horse entered in a meeting stays until that meeting is run.
+ */
+async function syncLeagueHorses(now) {
+  if (!WORLD_ON || !world || storageFault) return;
+  const entered = new Set((world.league?.meetings ?? []).filter((m) => m.state === "open" || m.state === "posted").flatMap((m) => m.entries.map((e) => e.horseId)));
+  for (const stall of [...world.stalls]) {
+    if (stall.atFoot) continue;
+    const room = roomOf(stall.userId);
+    const horse = room ? keptHorse(stall.userId, stall.horseId) : null;
+    if (!horse) continue;
+    const career = careerOf(horse, stall.horseId);
+    const want = stall.until > now && !stall.home && horse.age >= 2 && !horse.retired && career.left > 0;
+    if (want === Boolean(horse.away)) continue;
+    if (room.state.post) continue;
+    if (!want && entered.has(stall.horseId)) continue;
+    try {
+      if (want) leagueAway(room.state, stall.horseId, { away: true });
+      else {
+        const years = Math.max(0, League.yearsRun(career.starts) - career.applied);
+        // the world notes the years first: if anything fails between the two, the horse is not aged twice
+        if (years) await worldChange((w) => World.yearsHome(w, stall.horseId, career.applied + years));
+        leagueAway(room.state, stall.horseId, { away: false, years });
+      }
+      room.version += 1;
+      await persistRoom(room);
+    } catch (error) {
+      console.error("league sync:", stall.horseId, error.message);
+    }
+  }
+}
+
 /** What a player is sent of the world: the token and the haras, the league, and the class of each of her horses. */
 function worldPayload(userId) {
   const now = Date.now();
@@ -387,9 +434,16 @@ function worldPayload(userId) {
   const leases = Lease.leaseView(world, userId, { now, nameOf: stableNameOf, infoOf });
   leases.market = leases.market.filter((row) => row.class);
   for (const row of leases.riding) if (row.class) classes[row.horseId] = row.class;
+  const career = {};
+  const tell = (ownerId, horseId) => {
+    const horse = keptHorse(ownerId, horseId);
+    if (horse) { const c = careerOf(horse, horseId); career[horseId] = { away: Boolean(horse.away), age: c.age, left: c.left, starts: c.starts }; }
+  };
+  for (const stall of world.stalls) if (stall.userId === userId && !stall.atFoot) tell(userId, stall.horseId);
+  for (const [horseId, lease] of Object.entries(world.leases ?? {})) if (lease.rider === userId && lease.state === "taken") tell(lease.owner, horseId);
   // the card as it will be at the next tick, so a first look already shows the coming meetings
   const carded = League.ensureMeetings(world, now, leagueOpts);
-  return { ...World.worldView(world, userId, { now, nameOf: stableNameOf }), leases, league: { ...League.leagueView(carded, userId, { now, nameOf: stableNameOf }), every: LEAGUE_EVERY_MS, classes } };
+  return { ...World.worldView(world, userId, { now, nameOf: stableNameOf }), leases, career, startsPerYear: League.STARTS_PER_YEAR, league: { ...League.leagueView(carded, userId, { now, nameOf: stableNameOf }), every: LEAGUE_EVERY_MS, classes } };
 }
 function requireWorld() {
   if (!WORLD_ON || !world) throw httpError(404, "no such endpoint", "noworld");
@@ -1555,6 +1609,7 @@ const server = createServer(async (req, res) => {
         await worldChange((w) => World.payCare(w, { userId: user.id, horseId: mare.id, season: room.state.season, now }));
       } else if (what === "renew") await worldChange((w) => World.renewStall(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
       else if (what === "move") await worldChange((w) => World.moveStall(w, { userId: user.id, horseId: String(body.horseId ?? ""), harasId: String(body.harasId ?? ""), now }));
+      else if (what === "league/home" || what === "league/away") await worldChange((w) => World.setHome(w, { userId: user.id, horseId: String(body.horseId ?? ""), home: what === "league/home" }));
       else if (what === "league/enter") {
         const id = String(body.horseId ?? "");
         const lease = Lease.activeLease(world, id, now);
@@ -1563,7 +1618,8 @@ const server = createServer(async (req, res) => {
         if (horse.retired || horse.age < 2) throw httpError(400, "that horse is not of an age to race", "age");
         // the card a player was shown may be a tick ahead of the one on disk: put it there first
         await worldChange((w) => League.ensureMeetings(w, now, leagueOpts));
-        await worldChange((w) => League.enter(w, { userId: user.id, horseId: horse.id, value: horse.value, meetingId: String(body.meetingId ?? ""), now }));
+        await syncLeagueHorses(now);
+        await worldChange((w) => League.enter(w, { userId: user.id, horseId: horse.id, value: horse.value, meetingId: String(body.meetingId ?? ""), now, left: careerOf(horse, horse.id).left, away: Boolean(horse.away) }));
       } else if (what === "lease/offer") {
         const horse = keptHorse(user.id, String(body.horseId ?? ""));
         if (!horse) throw httpError(400, "that is not your horse", "owner");
@@ -1573,6 +1629,7 @@ const server = createServer(async (req, res) => {
       else if (what === "lease/end") await worldChange((w) => Lease.end(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
       else if (what === "league/withdraw") await worldChange((w) => League.withdraw(w, { userId: user.id, meetingId: String(body.meetingId ?? ""), now }));
       else throw httpError(404, "no such endpoint", "noworld");
+      await syncLeagueHorses(Date.now());
       return send(res, 200, { world: worldPayload(user.id) });
     }
 

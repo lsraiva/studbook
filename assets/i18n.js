@@ -807,6 +807,11 @@ const ERROR_MAP = new Map(Object.entries({
   "that horse is not on offer or leased": "Esse cavalo não está em oferta nem arrendado.",
   "that lease is not yours": "Esse arrendamento não é seu.",
   "that horse is entered in a meeting; the lease can end after the race": "O cavalo está inscrito numa reunião. O arrendamento pode ser encerrado depois da corrida.",
+  "that horse is at home: send it to the League to enter it": "Esse cavalo está em casa. Mande para a Liga para inscrever.",
+  "that horse has run its career in the League": "Esse cavalo já encerrou a carreira na Liga.",
+  "that horse is entered in a meeting; it can come home after the race": "O cavalo está inscrito numa reunião. Ele pode voltar para casa depois da corrida.",
+  "that horse is on offer or leased; end that first": "Esse cavalo está em oferta ou arrendado. Encerre isso antes.",
+  "that mare is away at the League": "Essa égua está na Liga. Traga para casa para cobrir.",
   "that horse is leased out: its rider enters it": "Esse cavalo está arrendado: quem inscreve é quem monta.",
   "only the owner sets the certificate fee": "Só o dono define o preço do certificado.",
   "a certificate costs between 20 and 100 $STUD": "O certificado custa entre 20 e 100 $STUD.",
@@ -857,6 +862,7 @@ export function translateError(message) {
   const exact = ERROR_MAP.get(message);
   if (exact) return exact;
   if (/^no such (room|endpoint)/i.test(message)) return "Não encontrado.";
+  if (/ is away at the League$/i.test(message)) return `${message.replace(/ is away at the League$/i, "")} está na Liga Oficial. Traga para casa no painel da Liga.`;
   const klass = message.match(/^that meeting is for class ([ABC]) horses$/);
   if (klass) return `Essa reunião é para cavalos da classe ${klass[1]}.`;
   if (/^that is not a valid address/i.test(message)) return "Endereço de carteira inválido.";

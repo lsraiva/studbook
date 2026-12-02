@@ -475,6 +475,8 @@ function scorePopulation(state) {
 }
 
 function upkeepFor(horse) {
+  // away at the League, a horse is kept by its stall there, not by this yard
+  if (horse.away) return 0;
   const talent = Math.pow(Math.max(horse.genetic, 0), UPKEEP_EXPONENT);
   const full = UPKEEP_BASE + UPKEEP_TALENT * talent;
   // Only horses in training eat like racehorses. Charging full board on the whole
@@ -618,7 +620,7 @@ function nextStepFor(state, stable, field) {
 
   // The first thing a new yard does is the fun one: put its horse in the field. Entering costs
   // nothing in season one, shows the odds, and lets the owner ride the exhibition at once.
-  const firstRunners = herd.filter((horse) => horse.age >= RACE_AGE).slice(0, 3);
+  const firstRunners = herd.filter((horse) => horse.age >= RACE_AGE && !horse.away).slice(0, 3);
   if ((state.season ?? 1) === 1 && (state.meeting ?? 1) === 1 && !stable.entries.length && firstRunners.length) {
     return {
       key: "enter",
@@ -648,7 +650,7 @@ function nextStepFor(state, stable, field) {
       action: { type: "breed", mareId: mares[0].id, strawId: stable.selectedStraw, care: "plain" },
     };
   }
-  const runners = herd.filter((horse) => horse.age >= RACE_AGE).slice(0, 3);
+  const runners = herd.filter((horse) => horse.age >= RACE_AGE && !horse.away).slice(0, 3);
   if (!stable.entries.length && runners.length) {
     return {
       key: "enter",
@@ -665,7 +667,7 @@ function nextStepFor(state, stable, field) {
   }
   // A yard with nothing left to race or breed is not a dead end: name the cheapest way back in.
   // A mare first (she can race and breed), then any horse; only lots this stable can pay for.
-  const nothingActive = !herd.some((horse) => horse.age >= RACE_AGE) && !mares.length;
+  const nothingActive = !herd.some((horse) => horse.age >= RACE_AGE && !horse.away) && !mares.length;
   if (nothingActive) {
     const lots = (state.listings ?? [])
       .filter((lot) => lot.kind === "horse" && lot.seller !== stable.id && lot.price <= stable.guineas)
@@ -703,7 +705,7 @@ function adviceFor(state, stable, field) {
   const meanF = herd.length
     ? herd.reduce((sum, horse) => sum + horse.f, 0) / herd.length
     : 0;
-  if (!stable.entries.length && herd.some((horse) => horse.age >= RACE_AGE)) {
+  if (!stable.entries.length && herd.some((horse) => horse.age >= RACE_AGE && !horse.away)) {
     return "Enter up to three runners, then run the meeting.";
   }
   if (herd.length > 8) {
@@ -1272,7 +1274,7 @@ function fieldOdds(state, { params = null, sims: simsOverride = null, complete =
   for (const stable of state.stables ?? []) {
     for (const horseId of (stable.entries ?? []).slice(0, 3)) {
       const horse = horseById(state, horseId);
-      if (!horse || horse.retired || horse.age < RACE_AGE) continue;
+      if (!horse || horse.retired || horse.age < RACE_AGE || horse.away) continue;
       entrants.push({ horse, tactic: (stable.tactics && stable.tactics[horse.id]) || "steady" });
     }
   }
@@ -1395,7 +1397,7 @@ function paddockOf(state) {
   for (const stable of state.stables) {
     for (const horseId of stable.entries.slice(0, 3)) {
       const horse = horseById(state, horseId);
-      if (!horse || horse.retired || horse.age < RACE_AGE) continue;
+      if (!horse || horse.retired || horse.age < RACE_AGE || horse.away) continue;
       rows.push({
         horseId: horse.id,
         name: horse.name,
@@ -1601,6 +1603,7 @@ function validateAction(state, playerId, action) {
       if (!horse || horse.owner !== stable.id) return { ok: false, error: "not your horse" };
       if (horse.retired) return { ok: false, error: `${horse.name} is retired` };
       if (horse.age < RACE_AGE) return { ok: false, error: `${horse.name} is too young to race` };
+      if (horse.away) return { ok: false, error: `${horse.name} is away at the League` };
     }
     return { ok: true };
   }
@@ -1611,6 +1614,7 @@ function validateAction(state, playerId, action) {
     if (!mare || mare.owner !== stable.id) return { ok: false, error: "not your mare" };
     if (mare.sex !== "F") return { ok: false, error: "only a mare can be covered" };
     if (mare.retired) return { ok: false, error: "that mare is retired" };
+    if (mare.away) return { ok: false, error: "that mare is away at the League" };
     if (mare.age > MARE_MAX_AGE) return { ok: false, error: "that mare is past breeding age" };
     if (mare.foals >= MARE_CAREER_FOALS) return { ok: false, error: "that mare has finished her career" };
     if ((state.foaling ?? []).some((row) => row.mareId === mare.id)) {
@@ -1714,6 +1718,7 @@ function validateAction(state, playerId, action) {
   if (type === "listHorse") {
     const horse = horseById(state, action.horseId);
     if (!horse || horse.owner !== stable.id) return { ok: false, error: "not your horse" };
+    if (horse.away) return { ok: false, error: `${horse.name} is away at the League` };
     if (horse.soulbound) return { ok: false, error: `${horse.name} is soulbound and cannot be consigned` };
     if (horse.retired) return { ok: false, error: "that horse is retired" };
     if (stable.horses.length <= 1) return { ok: false, error: "you cannot consign your last horse" };
@@ -1780,6 +1785,7 @@ function validateAction(state, playerId, action) {
   if (type === "sell") {
     const horse = horseById(state, action.horseId);
     if (!horse || horse.owner !== stable.id) return { ok: false, error: "not your horse" };
+    if (horse.away) return { ok: false, error: `${horse.name} is away at the League` };
     if (horse.soulbound) return { ok: false, error: `${horse.name} is soulbound and cannot be sold` };
     if (stable.horses.length <= 1 && !horse.retired) {
       return { ok: false, error: "you cannot sell your last horse" };
@@ -1791,6 +1797,7 @@ function validateAction(state, playerId, action) {
     const horse = horseById(state, action.horseId);
     if (!horse || horse.owner !== stable.id) return { ok: false, error: "not your horse" };
     if (horse.retired) return { ok: false, error: "already retired" };
+    if (horse.away) return { ok: false, error: `${horse.name} is away at the League` };
     return { ok: true };
   }
 
@@ -2262,7 +2269,7 @@ function liveField(state) {
   for (const stable of state.stables ?? []) {
     for (const horseId of (stable.entries ?? []).slice(0, 3)) {
       const horse = horseById(state, horseId);
-      if (!horse || horse.retired || horse.age < RACE_AGE) continue;
+      if (!horse || horse.retired || horse.age < RACE_AGE || horse.away) continue;
       field.push({ horse, stable, tactic: (stable.tactics && stable.tactics[horse.id]) || "steady" });
     }
   }
@@ -2334,7 +2341,7 @@ function runMeeting(state, { rides = null } = {}) {
     }
     for (const horseId of stable.entries.slice(0, 3)) {
       const horse = horseById(state, horseId);
-      if (!horse || horse.retired || horse.age < RACE_AGE) continue;
+      if (!horse || horse.retired || horse.age < RACE_AGE || horse.away) continue;
       // The house waives what a stable cannot pay. Without this a broke stable can
       // never race, so it can never earn — the trap that killed two playtests.
       // Real tracks grant hardship entries for exactly this reason.
@@ -2568,7 +2575,7 @@ function runTurnover(state) {
         const cheapest = [...stable.horses]
           .map((id) => horseById(state, id))
           // The gift horse is not collateral: the rules refuse to sell her, so this path does too.
-          .filter((horse) => horse && !horse.retired && !horse.soulbound)
+          .filter((horse) => horse && !horse.retired && !horse.soulbound && !horse.away)
           .sort((a, b) => a.value - b.value)[0];
         if (!cheapest) break;
         const credit = Math.round(suggestedHorsePrice(cheapest) * HOUSE_HORSE_FLOOR);
@@ -2592,6 +2599,7 @@ function runTurnover(state) {
   }
 
   for (const horse of [...state.horses]) {
+    if (horse.away) continue; // its years are counted in League starts, and written when it comes home
     horse.age += 1;
     const limit = horse.sex === "M" ? STALLION_MAX_AGE : MARE_MAX_AGE;
     if (!horse.retired && horse.age > limit) horse.retired = true;
@@ -2643,7 +2651,7 @@ function runTurnover(state) {
     for (const horseId of stable.horses) {
       const horse = horseById(state, horseId);
       if (!horse || horse.sex !== "M") continue;
-      if (horse.retired || horse.age < 2 || horse.age > STALLION_MAX_AGE) continue;
+      if (horse.retired || horse.age < 2 || horse.age > STALLION_MAX_AGE || horse.away) continue;
       horse.strawsThisSeason = 0;
       for (let i = 0; i < SERVICES_PER_SEASON; i += 1) {
         stable.straws.push({ id: `s${state.nextStraw++}`, sire: horse.id, vintage: state.season });
@@ -2866,7 +2874,7 @@ function runTurnover(state) {
 function aiEnterMeeting(state, stable) {
   const runners = stable.horses
     .map((id) => horseById(state, id))
-    .filter((horse) => horse && !horse.retired && horse.age >= RACE_AGE)
+    .filter((horse) => horse && !horse.retired && horse.age >= RACE_AGE && !horse.away)
     .sort((a, b) => b.value - a.value)
     .slice(0, 3);
   stable.entries = runners.map((horse) => horse.id);
@@ -3042,6 +3050,33 @@ function aiListStraws(state, stable) {
   });
 }
 
+/**
+ * Send a horse to the League, or bring it home (server only: the League is the server's).
+ * Away, the horse is out of this yard's time: it does not age, race here, breed, cost keep or get
+ * taken for a debt. Coming home, the years it ran in the League (`years`) are written to its age,
+ * and it is retired if they take it past its limit. Changes `state` in place, as a sale across
+ * rooms does. Returns what happened, or null if nothing was to be done.
+ */
+function leagueAway(state, horseId, { away, years = 0 } = {}) {
+  const horse = horseById(state, horseId);
+  if (!horse) return null;
+  if (away) {
+    if (horse.away || horse.retired || horse.age < RACE_AGE) return null;
+    horse.away = true;
+    for (const stable of state.stables) if (stable.entries) stable.entries = stable.entries.filter((id) => id !== horseId);
+    scorePopulation(state);
+    return { away: true, age: horse.age };
+  }
+  if (!horse.away) return null;
+  delete horse.away;
+  const added = Math.max(0, Math.floor(Number(years) || 0));
+  horse.age += added;
+  const limit = horse.sex === "M" ? STALLION_MAX_AGE : MARE_MAX_AGE;
+  if (!horse.retired && horse.age > limit) horse.retired = true;
+  scorePopulation(state);
+  return { away: false, age: horse.age, added, retired: horse.retired };
+}
+
 // ── end state and views ───────────────────────────────────────────────────
 function certifyView(horse, stable) {
   return horse.certifiedBy.includes(stable.id);
@@ -3079,6 +3114,8 @@ function viewFor(state, playerId) {
       bornSeason: horse.bornSeason ?? 0,
       soulbound: Boolean(horse.soulbound),
       retired: horse.retired,
+      // away at the League: it does not age, race, breed or cost keep in this yard
+      away: Boolean(horse.away),
       entered: Boolean(stable && stable.entries.includes(horse.id)),
       tactic: (stable && stable.tactics && stable.tactics[horse.id]) || "steady",
       // what each instruction would do to THIS horse in THIS going, so the choice
@@ -3555,6 +3592,7 @@ export {
   giveStartingStock,
   heterozygosity,
   horseById,
+  leagueAway,
   horseName,
   inPlay,
   inbreedingLabel,

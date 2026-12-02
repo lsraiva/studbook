@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.77.0";
-import { paintCoat } from "./coat-portrait.js?v=0.77.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.77.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.77.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.78.0";
+import { paintCoat } from "./coat-portrait.js?v=0.78.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.78.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.78.0";
 
 import {
   applyAction,
@@ -1227,7 +1227,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.77.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.78.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -1861,15 +1861,17 @@ function renderYardCards(v) {
     actions.append(
       action(
         "enter",
-        entered ? "entered" : "enter",
-        horse.age < 2 || horse.retired,
-        entered ? "Withdraw from this meeting." : "Enter this meeting.",
+        horse.away ? "na Liga" : entered ? "entered" : "enter",
+        horse.age < 2 || horse.retired || horse.away,
+        horse.away ? "Está na Liga Oficial: lá não envelhece nem custa manutenção aqui. Traga para casa no painel da Liga para usar no haras." : entered ? "Withdraw from this meeting." : "Enter this meeting.",
       ),
       action(
         "breed",
         "breed",
-        horse.sex !== "F" || !selectedStraw || Boolean(horse.inFoal),
-        horse.sex !== "F"
+        horse.sex !== "F" || !selectedStraw || Boolean(horse.inFoal) || horse.away,
+        horse.away
+          ? "Está na Liga Oficial: traga para casa no painel da Liga para cobrir."
+          : horse.sex !== "F"
           ? "Only a mare can be covered."
           : horse.inFoal
             ? "She is in foal: the foal arrives when the season turns."
@@ -1882,16 +1884,20 @@ function renderYardCards(v) {
       action(
         "sell",
         horse.soulbound ? "soulbound" : "sell",
-        horse.soulbound,
-        horse.soulbound
+        horse.soulbound || horse.away,
+        horse.away
+          ? "Está na Liga Oficial: traga para casa antes de vender."
+          : horse.soulbound
           ? "A gift horse: she can never be sold or consigned, but her foals can."
           : "Sell to the house at once.",
       ),
       action(
         "consign",
         "consign",
-        v.horses.length <= 1 || Boolean(horse.soulbound),
-        horse.soulbound
+        v.horses.length <= 1 || Boolean(horse.soulbound) || horse.away,
+        horse.away
+          ? "Está na Liga Oficial: traga para casa antes de consignar."
+          : horse.soulbound
           ? "Soulbound: she cannot be consigned, but her foals can."
           : v.horses.length <= 1
             ? "This is your last horse: sell or breed another before consigning her."
@@ -2661,7 +2667,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.77.0");
+      module ??= await import("./registry-card.js?v=0.78.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2725,7 +2731,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.77.0");
+  recapModule ??= import("./recap.js?v=0.78.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2857,6 +2863,9 @@ async function worldCall(path, body) {
   // answer is the newer picture, and must not be painted over
   if (!change && asked !== worldEpoch) return worldData;
   if (change) worldEpoch += 1;
+  // a change in the world may move a horse in or out of the yard (away at the League, home
+  // again): ask for the room afresh, so the yard does not show yesterday's horse
+  if (change && CLOUD()) { try { socket?.send?.(JSON.stringify({ type: "join" })); } catch { /* the next frame will tell */ } }
   worldData = out.world;
   renderWorld(change);
   return out.world;
@@ -2894,8 +2903,9 @@ function renderLeague(w) {
   const l = w.league;
   if (!l) return "";
   const out = new Set((w.leases?.mine ?? []).filter((row) => row.state === "taken").map((row) => row.horseId));
-  const active = new Map(w.registered.filter((r) => r.active && !out.has(r.horseId)).map((r) => [r.horseId, r]));
-  for (const row of w.leases?.riding ?? []) if (row.stallPaid) active.set(row.horseId, { horseId: row.horseId, horse: `${row.horse} · arrendado` });
+  const racing = (id) => { const c = w.career?.[id]; return !c || (c.away && c.left > 0); };
+  const active = new Map(w.registered.filter((r) => r.active && !out.has(r.horseId) && racing(r.horseId)).map((r) => [r.horseId, r]));
+  for (const row of w.leases?.riding ?? []) if (row.stallPaid && racing(row.horseId)) active.set(row.horseId, { horseId: row.horseId, horse: `${row.horse} · arrendado` });
   const busy = new Set(l.upcoming.map((m) => m.mine).filter(Boolean));
   const meeting = (m) => {
     const fit = [...active.values()].filter((r) => l.classes[r.horseId] === m.class && !busy.has(r.horseId));
@@ -2991,15 +3001,24 @@ function renderWorld(force = false) {
     ? `<table aria-label="Cavalos registrados"><thead><tr><th scope="col">Cavalo</th><th scope="col">Haras</th><th scope="col">Baia paga por</th><th scope="col"></th></tr></thead><tbody>` +
       w.registered.map((r) => {
         const tags = (r.born ? ` <span class="world-tag">nascido no haras</span>` : "") + (r.care ? ` <span class="world-tag care">cuidado na cruza pago</span>` : "") + (r.cert ? ` <span class="world-tag cert">certificado · nota ${nf2(r.cert.value)}</span>` : "") + (w.league?.trophies?.horses?.[r.horseId] ? ` <span class="world-tag trophy">${nf(w.league.trophies.horses[r.horseId])} ${w.league.trophies.horses[r.horseId] === 1 ? "troféu" : "troféus"}</span>` : "");
+        const c = w.career?.[r.horseId];
+        const where = !c || r.atFoot ? "" : c.left <= 0
+          ? ` <span class="world-tag">carreira encerrada</span>`
+          : c.away
+            ? ` <span class="world-tag league">na Liga · ${nf(c.age)} anos · ${nf(c.left)} ${c.left === 1 ? "largada restante" : "largadas restantes"}</span>`
+            : ` <span class="world-tag">${r.home ? "em casa" : r.active ? "a caminho da Liga" : "em casa: baia vencida"} · ${nf(c.left)} ${c.left === 1 ? "largada restante" : "largadas restantes"}</span>`;
+        const move = c && !r.atFoot && r.active && c.left > 0
+          ? ` <button class="tiny" type="button" data-league-${r.home ? "away" : "home"}="${esc(r.horseId)}">${r.home ? "Mandar para a Liga" : "Trazer para casa"}</button>` : "";
         const certify = r.active && !r.atFoot && w.league?.classes?.[r.horseId]
           ? ` <button class="tiny" type="button" data-world-certify="${esc(r.horseId)}">${r.cert ? "Novo certificado" : "Certificar"} · ${esc(stud(certAt(r.harasId)))}</button>` : "";
         const care = r.active && !r.care && sexOf.get(r.horseId) === "F"
           ? ` <button class="tiny" type="button" data-world-care="${esc(r.horseId)}">Cuidado na cruza · ${esc(stud(careAt(r.harasId)))}</button>` : "";
-        return `<tr class="${r.atFoot ? "at-foot" : r.active ? "" : "lapsed"}"><th scope="row">${esc(r.horse)}${tags}</th><td>${esc(r.haras)}</td><td>${r.atFoot ? "ao pé da mãe" : esc(daysLeft(r.until))}</td>` +
-          `<td><button class="tiny" type="button" data-world-renew="${esc(r.horseId)}">${r.atFoot ? "Dar baia" : "Renovar"}</button>${care}${certify}</td></tr>`;
+        return `<tr class="${r.atFoot ? "at-foot" : r.active ? "" : "lapsed"}"><th scope="row">${esc(r.horse)}${where}${tags}</th><td>${esc(r.haras)}</td><td>${r.atFoot ? "ao pé da mãe" : esc(daysLeft(r.until))}</td>` +
+          `<td><button class="tiny" type="button" data-world-renew="${esc(r.horseId)}">${r.atFoot ? "Dar baia" : "Renovar"}</button>${move}${care}${certify}</td></tr>`;
       }).join("") +
       `</tbody></table>` +
       (w.registered.some((r) => r.cert) ? `<ul class="cert-list" aria-label="Certificados">${w.registered.filter((r) => r.cert).map((r) => `<li><b>${esc(r.horse)}</b> · ${certLine(r.cert)}</li>`).join("")}</ul>` : "") +
+      `<p class="world-note">Carreira na Liga: o cavalo registrado, com baia paga, sai do tempo do seu haras. Lá ele não envelhece com as temporadas, não corre nas reuniões do haras e não custa manutenção em guinéus. A idade dele na Liga sobe um ano a cada ${nf(w.startsPerYear ?? 6)} largadas, até o limite da carreira. Em casa ele volta ao tempo do haras, e é em casa que uma égua é coberta.</p>` +
       `<p class="world-note">Certificado: o haras onde o cavalo está assina a nota, a classe e as três melhores pistas dele na data. Fica no registro e aparece para quem for arrendar o cavalo. Não muda nada no cavalo.</p>` +
       `<p class="world-note">Cuidado na cruza: pago ao haras onde a égua está, vale para o próximo potro dela. O potro nasce registrado, sem taxa de registro, e fica ao pé da mãe até você dar uma baia a ele.</p>`
     : `<p class="hint">Nenhum cavalo registrado. Só cavalo registrado, com baia paga, corre na Liga Oficial.</p>`;
@@ -3090,6 +3109,10 @@ document.addEventListener("click", (event) => {
   if (certify) return void worldDo(certify, "/api/world/certify", { horseId: certify.dataset.worldCertify }, "certificado emitido");
   const care = event.target.closest?.("[data-world-care]");
   if (care) return void worldDo(care, "/api/world/care", { horseId: care.dataset.worldCare }, "cuidado na cruza contratado para o próximo potro");
+  const goHome = event.target.closest?.("[data-league-home]");
+  if (goHome) return void worldDo(goHome, "/api/world/league/home", { horseId: goHome.dataset.leagueHome }, "cavalo trazido para casa");
+  const goAway = event.target.closest?.("[data-league-away]");
+  if (goAway) return void worldDo(goAway, "/api/world/league/away", { horseId: goAway.dataset.leagueAway }, "cavalo mandado para a Liga");
   const renew = event.target.closest?.("[data-world-renew]");
   if (renew) return void worldDo(renew, "/api/world/renew", { horseId: renew.dataset.worldRenew }, "baia renovada por mais uma semana");
 });
@@ -3649,7 +3672,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.77.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.78.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
