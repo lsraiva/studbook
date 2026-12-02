@@ -177,5 +177,52 @@ for (let i = 0; i < 800; i += 1) {
 }
 ok("fuzz of 800 actions, no crash", crashes === 0, `season ${f.season}`);
 
+/* ---------- QA round 10: a filly at foot is not a broodmare; a covering from elsewhere breeds ---------- */
+{
+  let y = E.setup(["t"], 5);
+  const st = E.stableOf(y, "t");
+  const mare = st.horses.map((id) => E.horseById(y, id)).find((h) => h.sex === "F");
+  if (!st.straws.length) st.straws.push({ id: "sx1", sire: y.horses.find((h) => h.sex === "M").id, vintage: y.season });
+  const straw = st.straws[0];
+  for (const age of [0, 1]) {
+    mare.age = age;
+    const refused = E.validateAction(y, "t", { type: "breed", mareId: mare.id, strawId: straw.id, care: "plain" });
+    ok(`a filly of ${age} cannot be covered`, !refused.ok && /too young to be covered/.test(refused.error), refused.error);
+  }
+  mare.age = E.MARE_MIN_AGE;
+  ok("...and from two she can", E.validateAction(y, "t", { type: "breed", mareId: mare.id, strawId: straw.id, care: "plain" }).ok);
+
+  // a stallion who stands in another room: his record comes with the straw
+  const other = E.setup(["u"], 9, 7_000_000);
+  const far = other.horses.find((h) => h.sex === "M");
+  mare.age = 4;
+  st.straws.push({ id: "sfar", sire: far.id, vintage: 1 });
+  const lost = E.validateAction(y, "t", { type: "breed", mareId: mare.id, strawId: "sfar", care: "plain" });
+  ok("a straw whose sire is nowhere in the room is refused", !lost.ok && lost.error === "that straw has no sire", lost.error);
+  ok("the sire's record is added once", E.archiveSire(y, far) === true && E.archiveSire(y, far) === false);
+  const kept = E.horseById(y, far.id);
+  ok("...with his genes, name and bloodline, marked as from elsewhere", kept.foreign === true && kept.genome === far.genome && kept.name === far.name && kept.lineage === far.lineage && !y.horses.includes(kept));
+  ok("...and the straw now breeds", E.validateAction(y, "t", { type: "breed", mareId: mare.id, strawId: "sfar", care: "plain" }).ok);
+  const yardBefore = st.horses.length;
+  y = E.applyAction(y, "t", { type: "breed", mareId: mare.id, strawId: "sfar", care: "plain" });
+  const report = y.lastFoal;
+  ok("...answering with his name and a chance that is a number", report.sireName === far.name && report.chance >= 0.35 && report.chance <= 0.99, JSON.stringify(report.chance));
+  ok("...and he is never one of the yard's horses", E.stableOf(y, "t").horses.length === yardBefore && !E.viewFor(y, "t").horses.some((h) => h.id === far.id));
+  // a season on, the foal is born of him
+  const covered = y.season;
+  let turned = structuredClone(y);
+  for (let i = 0; i < 12 && turned.season === covered; i += 1) turned = E.runRound(turned);
+  ok("...and the season turns without a fault, the foal his when it lives", turned.season > covered && turned.horses.filter((h) => h.sire === far.id).every((h) => h.dam === mare.id));
+
+  // an archive row written before 0.81 has no inbreeding figure of its own: the chance is still a number
+  const old = E.setup(["t"], 6);
+  const om = E.stableOf(old, "t").horses.map((id) => E.horseById(old, id)).find((h) => h.sex === "F");
+  old.gone = [{ id: far.id, name: far.name, sex: "M", lineage: far.lineage, genome: far.genome, burned: true }];
+  E.stableOf(old, "t").straws.push({ id: "sold", sire: far.id, vintage: 1 });
+  const after = E.applyAction(old, "t", { type: "breed", mareId: om.id, strawId: "sold", care: "plain" });
+  ok("a sire kept by an older archive row still gives a real chance", Number.isFinite(after.lastFoal.chance) && after.lastFoal.chance >= 0.35, String(after.lastFoal.chance));
+  ok("a covering that misses says in which season", (() => { let m = E.setup(["t"], 11); for (let k = 0; k < 40; k += 1) { const s2 = E.stableOf(m, "t"); const mm = s2.horses.map((id) => E.horseById(m, id)).find((h) => h.sex === "F"); mm.foals = 0; m.foaling = []; s2.straws.push({ id: `sm${k}`, sire: m.horses.find((h) => h.sex === "M").id, vintage: 1 }); m = E.applyAction(m, "t", { type: "breed", mareId: mm.id, strawId: `sm${k}`, care: "plain" }); if (m.lastFoal.event === "miss") return m.lastFoal.season === m.season; } return true; })());
+}
+
 console.log(bad ? `\n${bad} failing` : "\nall green");
 process.exit(bad ? 1 : 0);

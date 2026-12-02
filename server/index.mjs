@@ -40,6 +40,7 @@ import * as Lease from "./lease.mjs";
 import {
   LOCI as LOCUS_ORDER,
   applyAction,
+  archiveSire,
   scorePopulation,
   horseById,
   leagueAway,
@@ -986,6 +987,11 @@ async function buyAcrossRooms(buyerId, roomId, listingId) {
   } else {
     const straw = listing.straw;
     if (!straw) throw httpError(409, "that covering is gone", "straw");
+    // The stallion stays in his room; what the straw needs of him comes with it. Without this the
+    // buyer held a covering with no sire: it showed as "unknown" and no mare could be covered.
+    const sire = horseById(sellerRoom.state, straw.sire);
+    if (!sire) throw httpError(409, "that covering is gone", "straw");
+    archiveSire(buyerRoom.state, sire);
     buyer.straws = [...(buyer.straws ?? []), { ...straw, id: `s${randStraw()}`, elite: Boolean(listing.select) }];
   }
 
@@ -1024,6 +1030,30 @@ async function buyAcrossRooms(buyerId, roomId, listingId) {
 }
 
 const randStraw = () => Math.floor(Math.random() * 1_000_000);
+
+/**
+ * Coverings bought between rooms before 0.81 came without their sire. Horse ids are unique
+ * across rooms, so the sire is found where he stands (or in that room's archive) and his record
+ * is added to the room that holds the straw. Returns the rooms that changed.
+ */
+function repairForeignStraws(all) {
+  const changed = [];
+  for (const room of all) {
+    let touched = false;
+    for (const stable of room.state.stables ?? []) {
+      for (const straw of stable.straws ?? []) {
+        if (!straw?.sire || horseById(room.state, straw.sire)) continue;
+        for (const other of all) {
+          if (other === room) continue;
+          const sire = horseById(other.state, straw.sire);
+          if (sire && archiveSire(room.state, sire)) { touched = true; break; }
+        }
+      }
+    }
+    if (touched) changed.push(room);
+  }
+  return changed;
+}
 
 /* ------------------------------------------------------------------ minting */
 
@@ -1791,6 +1821,11 @@ for (const room of rooms.values()) {
     if (userRoom.has(player)) throw new Error("Conflicting room membership; recovery required");
     userRoom.set(player, room.id);
   }
+}
+for (const room of repairForeignStraws([...rooms.values()])) {
+  room.version = (room.version ?? 0) + 1;
+  await persistRoom(room);
+  console.log("repaired coverings bought from another room:", room.id);
 }
 // every horse a human owns has its mint intent from the start, not from its room's next turn:
 // a player who asks for their tokens right after a restart sees them, with what was already done

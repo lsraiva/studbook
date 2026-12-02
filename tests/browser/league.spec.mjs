@@ -67,6 +67,9 @@ test('enter a league meeting, wait for the off, ride it and see the purse', asyn
   const balance = () => panel.locator('#world-balance').innerText();
   const before = await balance();
   await form.locator('button[type="submit"]').click();
+  await expect(form.locator('button[type="submit"]')).toHaveText(/^Confirmar · 50 \$STUD · sobra /);
+  expect(await balance()).toBe(before); // the first press pays nothing
+  await form.locator('button[type="submit"]').click();
   const ride = panel.locator('[data-league-ride]').first();
   await expect(ride).toHaveText('Aguardar a largada e montar', { timeout: 15000 });
   expect(await balance()).not.toBe(before); // the fee is held

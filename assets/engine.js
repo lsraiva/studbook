@@ -135,6 +135,8 @@ const STRAW_MARKET_PER_TURN = 3;
 const MARE_CAREER_FOALS = 8;
 const STALLION_MAX_AGE = 10;
 const MARE_MAX_AGE = 12;
+/** A filly is covered from two, the age a horse first races: a foal at her dam's foot is not a broodmare. */
+const MARE_MIN_AGE = 2;
 const RACE_AGE = 2;
 /**
  * The instruction a stable gives a runner. It is a real decision: pushing rewards
@@ -616,7 +618,7 @@ function nextStepFor(state, stable, field) {
   const herd = (stable.horses ?? []).map((id) => horseById(state, id)).filter((horse) => inPlay(horse));
   const straws = stable.straws ?? [];
   const inFoal = new Set((state.foaling ?? []).map((row) => row.mareId));
-  const mares = herd.filter((horse) => horse.sex === "F" && horse.foals < MARE_CAREER_FOALS && !inFoal.has(horse.id));
+  const mares = herd.filter((horse) => horse.sex === "F" && horse.foals < MARE_CAREER_FOALS && !inFoal.has(horse.id) && (horse.age ?? 0) >= MARE_MIN_AGE && horse.age <= MARE_MAX_AGE);
 
   // The first thing a new yard does is the fun one: put its horse in the field. Entering costs
   // nothing in season one, shows the odds, and lets the owner ride the exhibition at once.
@@ -1158,31 +1160,46 @@ function horseById(state, horseId) {
   );
 }
 
+/** What the archive keeps of a horse that is not in the yard: enough for a straw of his to breed. */
+function archiveRow(horse, extra = {}) {
+  return {
+    id: horse.id,
+    name: horse.name,
+    sex: horse.sex,
+    lineage: horse.lineage,
+    genome: horse.genome,
+    ...(isLookGenes(horse.look) ? { look: horse.look } : {}),
+    sire: horse.sire ?? null,
+    dam: horse.dam ?? null,
+    bornSeason: horse.bornSeason ?? 0,
+    age: horse.age ?? 0,
+    f: horse.f ?? 0,
+    genetic: horse.genetic ?? 0,
+    value: horse.value ?? 0,
+    stakes: Boolean(horse.stakes),
+    stakesWins: horse.stakesWins ?? 0,
+    retired: Boolean(horse.retired),
+    ...extra,
+  };
+}
+
+/**
+ * A covering that came from another room brings its sire's record with it: the stallion stays
+ * where he stands, and this room keeps what a straw needs of him. Server only (the market
+ * between rooms is the server's). Returns true when the record was added.
+ */
+function archiveSire(state, horse) {
+  if (!horse || !horse.id || !horse.genome) return false;
+  if (horseById(state, horse.id)) return false;
+  state.gone = [...(state.gone ?? []), archiveRow(horse, { foreign: true })];
+  return true;
+}
+
 /** The house takes the horse: the token is burnt and the yard stops paying for it. */
 function burnHorse(state, horse) {
   if (!horse || !horse.id) return;
   if (!(state.gone ?? []).some((row) => row.id === horse.id)) {
-    state.gone = [
-      ...(state.gone ?? []),
-      {
-        id: horse.id,
-        name: horse.name,
-        sex: horse.sex,
-        lineage: horse.lineage,
-        genome: horse.genome,
-        ...(isLookGenes(horse.look) ? { look: horse.look } : {}),
-        sire: horse.sire ?? null,
-        dam: horse.dam ?? null,
-        bornSeason: horse.bornSeason ?? 0,
-        age: horse.age ?? 0,
-        genetic: horse.genetic ?? 0,
-        value: horse.value ?? 0,
-        stakes: Boolean(horse.stakes),
-        stakesWins: horse.stakesWins ?? 0,
-        retired: Boolean(horse.retired),
-        burned: true,
-      },
-    ];
+    state.gone = [...(state.gone ?? []), archiveRow(horse, { burned: true })];
   }
   state.horses = state.horses.filter((row) => row.id !== horse.id);
   for (const stable of state.stables) {
@@ -1615,6 +1632,7 @@ function validateAction(state, playerId, action) {
     if (mare.sex !== "F") return { ok: false, error: "only a mare can be covered" };
     if (mare.retired) return { ok: false, error: "that mare is retired" };
     if (mare.away) return { ok: false, error: "that mare is away at the League" };
+    if ((mare.age ?? 0) < MARE_MIN_AGE) return { ok: false, error: `${mare.name} is too young to be covered: a filly breeds from ${MARE_MIN_AGE}` };
     if (mare.age > MARE_MAX_AGE) return { ok: false, error: "that mare is past breeding age" };
     if (mare.foals >= MARE_CAREER_FOALS) return { ok: false, error: "that mare has finished her career" };
     if ((state.foaling ?? []).some((row) => row.mareId === mare.id)) {
@@ -1853,13 +1871,14 @@ function applyAction(state, playerId, action) {
 
     const liveRate = Math.min(
       0.99,
-      Math.max(0.35, BASE_LIVE_RATE - INBREED_FERTILITY * ((sire.f + mare.f) / 2)) + CARE_CATCH[care],
+      Math.max(0.35, BASE_LIVE_RATE - INBREED_FERTILITY * (((sire.f ?? 0) + (mare.f ?? 0)) / 2)) + CARE_CATCH[care],
     );
     const conceptionRoll = rollValue(next);
     recordLuck(next, "covering", liveRate, conceptionRoll <= liveRate, mare.name);
     if (conceptionRoll > liveRate) {
       next.lastFoal = {
         event: "miss",
+        season: next.season,
         damId: mare.id,
         damName: mare.name,
         sireId: sire.id,
@@ -2895,7 +2914,7 @@ function aiEnterMeeting(state, stable) {
 function aiPrepareSeason(state, stable) {
   const owned = stable.horses.map((id) => horseById(state, id)).filter(Boolean);
   const mares = owned
-    .filter((horse) => horse.sex === "F" && !horse.retired && horse.foals < MARE_CAREER_FOALS && horse.age <= MARE_MAX_AGE)
+    .filter((horse) => horse.sex === "F" && !horse.retired && horse.foals < MARE_CAREER_FOALS && horse.age >= MARE_MIN_AGE && horse.age <= MARE_MAX_AGE)
     .sort((a, b) => b.value - a.value);
   for (const mare of mares.slice(0, 2)) {
     let strawIndex = stable.straws.findIndex((entry) => {
@@ -2909,7 +2928,7 @@ function aiPrepareSeason(state, stable) {
     if (!sire) break;
     stable.straws.splice(strawIndex, 1);
     mare.foals += 1;
-    const liveRate = Math.max(0.35, BASE_LIVE_RATE - INBREED_FERTILITY * ((sire.f + mare.f) / 2));
+    const liveRate = Math.max(0.35, BASE_LIVE_RATE - INBREED_FERTILITY * (((sire.f ?? 0) + (mare.f ?? 0)) / 2));
     if (rollValue(state) > liveRate) continue;
     const genome = {};
     for (const locus of LOCI) {
@@ -3483,6 +3502,7 @@ function viewFor(state, playerId) {
 // a game the rules no longer describe. Bump this whenever the starting shape changes.
 
 export {
+  archiveSire,
   book,
   booksBalance,
   economyOf,
@@ -3532,6 +3552,7 @@ export {
   LOG_MAX,
   MARE_CAREER_FOALS,
   MARE_MAX_AGE,
+  MARE_MIN_AGE,
   MARKET_RAKE,
   MAX_PRICE,
   MEETINGS_PER_SEASON,
