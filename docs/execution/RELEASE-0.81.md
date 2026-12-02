@@ -1,6 +1,6 @@
 # Release 0.81.0 — the fixes of QA round 10
 
-State: **not deployed** (branch `fix/qa-round10-20261202`).
+State: **deployed** 2026-12-02 to `studbook-luann` (gru), revision `8834157` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261202T213714Z` (SHA256 `36f32eb0…f62b`, matched on the machine), restore tested: 32 accounts, 1,101 horses, 0 problems. On the restored copy the 0.81 server found one covering without its sire (the one QA bought, room `r762743e04c`) and repaired it; horses, owners, genomes, pedigrees, balances, `world.json` and `users.json` were identical before and after. The same repair ran in production at the first start, once.
 
 A release of fixes only, before the plan goes on. It answers the report of QA round 10 (made on 0.79.0), in the order of what cost the player most.
 
