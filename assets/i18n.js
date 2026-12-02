@@ -505,6 +505,30 @@ const DICT = new Map(Object.entries({
   "short of mares": "precisa de éguas",
   "short of coin": "precisa de dinheiro",
   "short of coverings": "precisa de coberturas",
+  "enter runners": "inscrever corredores",
+  "entered": "inscrito",
+  "She is in foal": "Ela está prenha",
+  "due": "previsão",
+  "next season": "próxima temporada",
+  "what now": "e agora",
+  "run the season to bring the foal into the yard": "avance a temporada para o potro chegar ao haras",
+  "wait for the season": "aguardar a temporada",
+  "Your mares are due and you hold no coverings. Buy one from the catalogue, or post a request.": "Suas éguas podem ser cobertas e você não tem coberturas. Compre uma no catálogo ou publique um pedido.",
+  "No coverings held — without one no mare can be covered and the yard cannot grow. Buy a rival's covering from the Stud market.": "Nenhuma cobertura em mãos — sem uma, nenhuma égua pode ser coberta e o estábulo não cresce. Compre de um rival no Mercado de garanhões.",
+  "unknown": "desconhecido",
+  "quick 60%": "rápido a 60%",
+  "unclaimed": "sem carteira",
+  "pending": "pendente",
+  "minted": "emitido",
+  "mint": "emitir",
+  "bind a wallet": "vincular carteira",
+  "bind": "vincular",
+  "withdrawn": "retirado",
+  "pick a covering first": "escolha uma cobertura primeiro",
+  "request posted — rivals answer next season": "pedido publicado — os rivais respondem na próxima temporada",
+  "Too young to race: horses run from two.": "Novo demais para correr: os cavalos correm a partir dos dois anos.",
+  "Too young to be covered: a filly breeds from two.": "Nova demais para ser coberta: a potra cria a partir dos dois anos.",
+  "FIRSTS": "PRIMEIRAS CONQUISTAS",
   "covering": "cobertura"
 }));
 
@@ -677,6 +701,26 @@ function lateGame(text) {
 }
 
 const PATTERNS = [
+  [/^first win — season (\d+), (.+), with (.+)$/, "primeira vitória — temporada $1, $2, com $3"],
+  [/^first placing — (2nd|3rd) in season (\d+), (.+)$/, (m, at, n, where) => `primeira colocação — ${at === "2nd" ? "2º" : "3º"} na temporada ${n}, ${where}`],
+  [/^first foal — season (\d+), (.+)$/, "primeiro potro — temporada $1, $2"],
+  [/^first stakes horse — (.+), season (\d+)$/, "primeiro cavalo de clássico — $1, temporada $2"],
+  [/^confirm · (.+) · leaves (.+)$/, "Confirmar · $1 · sobra $2"],
+  [/^FIRSTS · (\d+)$/, "PRIMEIRAS CONQUISTAS · $1"],
+  [/^(.+) caught to (.+), with (plain care|prepared care|stud care) — the chance was (\d+)%\.$/, (m, dam, sire, care, pct) => `${dam} pegou cria de ${sire}, com ${DICT.get(care) ?? care} — a chance era de ${pct}%.`],
+  [/^Pick the covering you mean to use — the straw in the barn\.$/, "Escolha a cobertura que vai usar — a que está guardada."],
+  [/^Pick the covering you mean to use — (.+)\.$/, "Escolha a cobertura que vai usar — $1."],
+  [/^Cover (.+) with it\. The straw is spent, the foal arrives when the season turns, and that foal is the first horse you may sell\.$/, "Cubra $1 com ela. A cobertura é gasta, o potro chega na virada da temporada e esse potro é o primeiro cavalo que você pode vender."],
+  [/^(.+ \(L\d+\)) covering$/, "cobertura de $1"],
+  [/^covering · room ([A-Z0-9]{4,8}) · (.+)$/, "cobertura · sala $1 · $2"],
+  [/^horse · room ([A-Z0-9]{4,8}) · (.+)$/, "cavalo · sala $1 · $2"],
+  [/^list ([\d.,]+) ?₲$/, "anunciar por $1 ₲"],
+  [/^born season (\d+) · (mare|colt)$/, (m, n, sex) => `nascido na temporada ${n} · ${sex === "mare" ? "égua" : "potro"}`],
+  [/^(.+) \(you\)$/, "$1 (você)"],
+  [/^bought (.+ \(L\d+\)) covering$/, "comprada a cobertura de $1"],
+  [/^bought (.+)$/, "comprado: $1"],
+  [/^prep (\w+) · ([\d.,]+) ₲$/, (m, trait, n) => `preparar ${DICT.get(trait) ?? trait} · ${n} ₲`],
+  [/^(.+) is too young to be covered: a filly breeds from (\d+)$/, "$1 é nova demais para ser coberta: a potra cria a partir dos $2 anos."],
   [/^\+(\d+)% catch · \+(\d+)% value$/i, "+$1% prenhez · +$2% valor"],
   [/^Entries are open for meeting (\d+) of (\d+)\..*$/i, "Inscrições abertas para a reunião $1 de $2. Troque corredores antes do prazo; a reunião roda sozinha."],
   [/^age (\d+)$/i, "idade $1"],
@@ -775,6 +819,20 @@ export function translate(value) {
 }
 
 const ERROR_MAP = new Map(Object.entries({
+  "that straw has no sire": "Essa cobertura está sem o registro do garanhão. Atualize a página; se continuar, avise o suporte.",
+  "that is not an address: 0x and 40 hex characters": "Isso não é um endereço: 0x seguido de 40 caracteres hexadecimais.",
+  "that is not an address": "Isso não é um endereço de carteira.",
+  "no room with that code": "Não há sala com esse código.",
+  "Join a room on the same season and meeting; your stable has not changed.": "Só dá para entrar em uma sala que esteja na mesma temporada e reunião; seu haras não mudou.",
+  "only a mare can be covered": "Só uma égua pode ser coberta.",
+  "that covering is gone": "Essa cobertura não está mais à venda.",
+  "that lot is gone": "Esse lote não está mais à venda.",
+  "listing is gone": "Esse lote não está mais à venda.",
+  "not enough guineas": "Saldo insuficiente em ₲.",
+  "that lot is in your own room": "Esse lote é da sua própria sala: compre pelo mercado da sala.",
+  "that mare is retired": "Essa égua está aposentada.",
+  "that mare is past breeding age": "Essa égua passou da idade de criar.",
+  "you do not hold that straw": "Você não tem essa cobertura.",
   "wrong email or password": "E-mail ou senha incorretos.",
   "this email already has a stable": "Este e-mail já tem um estábulo.",
   "a password is at least 8 characters": "A senha precisa ter pelo menos 8 caracteres.",
@@ -868,7 +926,8 @@ export function translateError(message) {
   if (klass) return `Essa reunião é para cavalos da classe ${klass[1]}.`;
   if (/^that is not a valid address/i.test(message)) return "Endereço de carteira inválido.";
   if (/^the chain relayer is not wired yet/i.test(message)) return "O relayer da rede ainda não está conectado.";
-  return message;
+  // what the rules answer in a sentence the page also knows (too young, not enough…) is said the same way
+  return translate(message);
 }
 
 function translateAttributes(element) {

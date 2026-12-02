@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.80.0";
-import { paintCoat } from "./coat-portrait.js?v=0.80.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.80.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.80.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.81.0";
+import { paintCoat } from "./coat-portrait.js?v=0.81.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.81.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.81.0";
 
 import {
   applyAction,
@@ -495,7 +495,19 @@ const FOAL_KEY = "hf:studbook:foalSeen";
 let soundOn = readStore(SOUND_KEY) !== "off";
 ambience.setEnabled(soundOn);
 let careChoice = readStore(CARE_KEY) || "plain";
-let shownFoal = readStore(FOAL_KEY) || "";
+// every moment already shown, not only the last one: with a single stamp, two moments taking
+// turns in the state (a birth, a covering, the birth again) were each shown again and again
+const seenFoals = (() => {
+  const raw = readStore(FOAL_KEY) || "";
+  try { const list = JSON.parse(raw); if (Array.isArray(list)) return list.map(String); } catch { /* the old single stamp */ }
+  return raw ? [raw] : [];
+})();
+function foalSeen(stamp) {
+  if (seenFoals.includes(stamp)) return;
+  seenFoals.push(stamp);
+  while (seenFoals.length > 60) seenFoals.shift();
+  writeStore(FOAL_KEY, JSON.stringify(seenFoals));
+}
 let revealQueue = [];
 let revealIndex = 0;
 let revealTimers = [];
@@ -924,6 +936,8 @@ function closeReveal() {
   revealQueue = [];
   if (focusBeforeReveal && typeof focusBeforeReveal.focus === "function") focusBeforeReveal.focus();
   focusBeforeReveal = null;
+  // a moment that waited for this one to close has its turn now
+  if (view) maybeReveal(view);
 }
 
 /**
@@ -1227,7 +1241,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.80.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.81.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -1255,12 +1269,27 @@ async function stageBirth(foal, v, fanfare) {
 function maybeReveal(v) {
   const foal = v.lastFoal;
   if (!foal) return;
-  const batch = (v.lastFoals && v.lastFoals.length ? v.lastFoals : [foal]).filter(Boolean);
-  const ids = batch.map((row) => row.id ?? row.damId).join("|");
-  const stamp = `${foal.event ?? (foal.ok ? "born" : "miss")}:${ids}`;
-  if (stamp === shownFoal) return;
-  shownFoal = stamp;
-  writeStore(FOAL_KEY, stamp);
+  const event = foal.event ?? (foal.ok ? "born" : "miss");
+  const all = (v.lastFoals && v.lastFoals.length ? v.lastFoals : [foal]).filter(Boolean);
+  // the stamp as it was written until 0.80, so what was already seen is not shown again
+  const legacy = `${event}:${all.map((row) => row.id ?? row.damId).join("|")}`;
+  // The births of one turn come together. A covering that took or missed stands alone: the state
+  // still holds the batch of the last births, and it used to ride along with every covering,
+  // which showed the same foals being born again each time a mare was covered.
+  const mine = (row) => row.stableId == null || !v.stable || row.stableId === v.stable.id;
+  const together = event === "born" && all.some((row) => row.id === foal.id);
+  const batch = (together ? all : [foal]).filter(mine);
+  if (!batch.length) return;
+  const stamp = `${event}:${batch.map((row) => row.id ?? row.damId).join("|")}${event === "miss" && foal.season != null ? `@${foal.season}` : ""}`;
+  if (seenFoals.includes(stamp)) return;
+  if (seenFoals.includes(legacy)) return void foalSeen(stamp);
+  // one scene at a time: a race, the "while you were away" card or another birth has the floor,
+  // and this one waits for the next draw instead of opening on top of it
+  if (typeof document !== "undefined" && document.querySelector?.(".race-stage, .recap-stage")) return;
+  if (revealQueue.length && el("reveal") && !el("reveal").hidden) return;
+  foalSeen(stamp);
+  // a birth of an earlier season is old news on a device that never saw it: the yard already shows the horse
+  if (event === "born" && batch.every((row) => row.bornSeason != null && row.bornSeason < v.season)) return;
   revealQueue = batch;
   revealIndex = 0;
   openReveal(revealQueue[0], v, { index: 0, total: batch.length });
@@ -1868,11 +1897,13 @@ function renderYardCards(v) {
       action(
         "breed",
         "breed",
-        horse.sex !== "F" || !selectedStraw || Boolean(horse.inFoal) || horse.away,
+        horse.sex !== "F" || !selectedStraw || Boolean(horse.inFoal) || horse.away || horse.age < 2,
         horse.away
           ? "Está na Liga Oficial: traga para casa no painel da Liga para cobrir."
           : horse.sex !== "F"
           ? "Only a mare can be covered."
+          : horse.age < 2
+            ? "Too young to be covered: a filly breeds from two."
           : horse.inFoal
             ? "She is in foal: the foal arrives when the season turns."
             : !selectedStraw
@@ -1946,8 +1977,9 @@ function renderFirsts(v) {
   // the empty state is where the aim belongs, and an aim is exactly what the opening seasons
   // were missing - they offered a balance and no goal. It also makes the check for this
   // feature deterministic, because the strip's presence no longer depends on luck.
+  // each line is a sentence of its own to the translator; joined, none of them would be found
   const body = lines.length
-    ? lines.join(" · ")
+    ? lines.map((line) => window.__studbookI18n?.translate?.(line) ?? line).join(" · ")
     : "none yet — win a meeting, or breed your first foal";
   strip.innerHTML =
     `<div class="kv"><b>FIRSTS${lines.length ? ` · ${nf(lines.length)}` : ""}</b><span>${esc(body)}</span></div>`;
@@ -2222,7 +2254,7 @@ function renderShop(v) {
     const prep = document.createElement("button");
     prep.className = "tiny";
     prep.textContent = `prep ${weakestTrait(horse.traits)} · ${nf(v.prepCost)} ₲`;
-    prep.addEventListener("click", () => act({ type: "prepFoal", horseId: horse.id, trait: weakestTrait(horse.traits) }));
+    payButton(prep, `prep|${horse.id}`, v.prepCost, v.stable.guineas, gns, () => act({ type: "prepFoal", horseId: horse.id, trait: weakestTrait(horse.traits) }));
     row.append(who, prep);
     yard.append(row);
   }
@@ -2310,7 +2342,7 @@ function renderWorldMarket() {
     const buy = document.createElement("button");
     buy.className = "tiny brass";
     buy.textContent = `buy · ${nf(lot.price)} ₲`;
-    buy.addEventListener("click", async () => {
+    payButton(buy, `far|${lot.roomId}|${lot.listingId}`, lot.price, view?.stable?.guineas ?? 0, gns, async () => {
       buy.disabled = true;
       try {
         await cloudApi("/api/market/buy", {
@@ -2324,7 +2356,7 @@ function renderWorldMarket() {
         loadWorldMarket();
       } catch (error) {
         buy.disabled = false;
-        toast(error.message, true);
+        toast(translateMessage(error.message), true);
       }
     });
     row.append(buy);
@@ -2401,7 +2433,7 @@ function renderTokens() {
     tr.className = row.status === "minted" ? "entered" : "";
     const chip = row.status === "minted" ? "minted" : row.status === "pending" ? "pending" : "unclaimed";
     tr.innerHTML =
-      `<td>${esc(row.name ?? row.horseId)}<div class="hint">sage ${nf(row.bornSeason ?? 0)} · ${row.sex === 0 ? "mare" : "colt"}</div></td>` +
+      `<td>${esc(row.name ?? row.horseId)}<div class="hint">born season ${nf(row.bornSeason ?? 0)} · ${row.sex === 0 ? "mare" : "colt"}</div></td>` +
       `<td><span class="tag ${chip === "minted" ? "stakes" : ""}">${esc(chip)}</span></td>` +
       `<td class="num">${row.tokenId ? "#" + nf(row.tokenId) : "—"}</td>` +
       `<td class="hint">${esc(String(row.txHash ?? "—").slice(0, 18))}</td>`;
@@ -2667,7 +2699,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.80.0");
+      module ??= await import("./registry-card.js?v=0.81.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2731,7 +2763,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.80.0");
+  recapModule ??= import("./recap.js?v=0.81.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -2846,6 +2878,71 @@ let worldData = null;
 let worldLoading = false;
 let worldAsked = 0;
 const stud = (n) => `${nf(n)} $STUD`;
+/**
+ * A button that spends asks twice. The first press changes nothing: the button says what will be
+ * paid and what is left after it. The second press, within a few seconds, pays. Pressing anything
+ * else, or waiting, puts the button back as it was.
+ */
+const PAY_WINDOW = 8_000;
+let payArmed = null; // { key, at, button, label }
+const payFresh = (key) => Boolean(payArmed && payArmed.key === key && Date.now() - payArmed.at < PAY_WINDOW);
+const payText = (cost, balance, unit) => { const text = `confirm · ${unit(cost)} · leaves ${unit(balance - cost)}`; return window.__studbookI18n?.translate?.(text) ?? text; };
+function disarmPay() {
+  if (!payArmed) return;
+  const { button, label } = payArmed;
+  payArmed = null;
+  if (button?.isConnected) { button.textContent = label; button.classList.remove("armed"); }
+}
+/** True when the press is the second one and the payment may go ahead. */
+function confirmPay(button, key, cost, balance, unit = stud) {
+  if (!(cost > 0) || !(balance >= cost)) return true; // nothing to pay, or the refusal will say why
+  if (payFresh(key)) { payArmed = null; return true; }
+  disarmPay();
+  payArmed = { key, at: Date.now(), button, label: button.textContent };
+  button.textContent = payText(cost, balance, unit);
+  button.classList.add("armed");
+  setTimeout(() => { if (payArmed?.key === key && !payFresh(key)) disarmPay(); }, PAY_WINDOW + 60);
+  return false;
+}
+/** A button built anew at each draw keeps its question: the label follows the armed state. */
+function payButton(button, key, cost, balance, unit, run) {
+  const label = button.textContent;
+  if (payFresh(key)) { payArmed.button = button; payArmed.label = label; button.textContent = payText(cost, balance, unit); button.classList.add("armed"); }
+  button.addEventListener("click", () => { if (confirmPay(button, key, cost, balance, unit)) run(); });
+}
+document.addEventListener("click", (event) => {
+  if (payArmed && !event.target.closest?.("button.armed")) disarmPay();
+}, true);
+const gns = (n) => `₲ ${nf(n)}`;
+/** The choices made in the panel's forms, to put back after it is drawn again. */
+function formChoices(host) {
+  const kept = new Map();
+  for (const form of host.querySelectorAll("form")) {
+    const name = form.id || form.dataset.worldHaras || form.dataset.leagueEnter;
+    if (!name) continue;
+    for (const field of form.querySelectorAll("select, input:not([type=hidden])")) {
+      const touched = field.tagName === "SELECT"
+        ? ![...field.options].some((o, i) => o.selected && (o.defaultSelected || (i === 0 && ![...field.options].some((x) => x.defaultSelected))))
+        : field.value !== field.defaultValue;
+      if (touched) kept.set(`${name}/${field.name}`, { value: field.value, select: field.tagName === "SELECT" });
+    }
+  }
+  return kept;
+}
+function restoreChoices(host, kept, selectsOnly) {
+  if (!kept.size) return;
+  for (const form of host.querySelectorAll("form")) {
+    const name = form.id || form.dataset.worldHaras || form.dataset.leagueEnter;
+    if (!name) continue;
+    for (const field of form.querySelectorAll("select, input:not([type=hidden])")) {
+      const was = kept.get(`${name}/${field.name}`);
+      if (!was) continue;
+      if (was.select) { if ([...field.options].some((o) => o.value === was.value)) field.value = was.value; }
+      else if (!selectsOnly) field.value = was.value;
+    }
+  }
+}
+let worldDrawn = "";
 const WORLD_KIND = { faucet: "Torneira de teste", harasSale: "Compra de haras", register: "Registro de cavalo", stall: "Aluguel de baia", rent: "Aluguel recebido", care: "Cuidado na cruza", careFee: "Cuidado na cruza recebido", entry: "Inscrições", prize: "Prêmios", leasePrize: "Prêmios de cavalo arrendado", monthPrize: "Prêmio do mês", certify: "Certificados", certifyFee: "Certificados emitidos" };
 function daysLeft(until) {
   const ms = until - Date.now();
@@ -2983,8 +3080,10 @@ function renderWorld(force = false) {
   // not happen under somebody's fingers: what was being typed in a field of it would be lost.
   // The player's own change, or the next tick once the field is left, draws it.
   if (!force && host.innerHTML && document.activeElement?.matches?.("#world input, #world select")) return;
+  // nor while a button of it is asking "confirm?": the answer would be lost with the button
+  if (!force && host.innerHTML && payArmed?.button?.isConnected && host.contains(payArmed.button) && payFresh(payArmed.key)) return;
   const w = worldData;
-  if (!w) { host.innerHTML = `<p class="hint">Carregando a Liga…</p>`; return; }
+  if (!w) { host.innerHTML = `<p class="hint">Carregando a Liga…</p>`; worldDrawn = ""; return; }
   const horses = (view?.horses ?? []).filter((h) => !h.retired);
   const registered = new Set(w.registered.map((r) => r.horseId));
   const free = horses.filter((h) => !registered.has(h.id));
@@ -2994,6 +3093,7 @@ function renderWorld(force = false) {
   const earnedCare = w.books.find((row) => row.kind === "careFee")?.amount ?? 0;
   const sexOf = new Map(horses.map((h) => [h.id, h.sex]));
   const careAt = (id) => w.haras.find((h) => h.id === id)?.care ?? 0;
+  const rentAt = (id) => w.haras.find((h) => h.id === id)?.rent ?? 0;
   const certAt = (id) => w.haras.find((h) => h.id === id)?.cert ?? 0;
   const earnedCert = w.books.find((row) => row.kind === "certifyFee")?.amount ?? 0;
 
@@ -3020,7 +3120,7 @@ function renderWorld(force = false) {
         const care = r.active && !r.care && sexOf.get(r.horseId) === "F"
           ? ` <button class="tiny" type="button" data-world-care="${esc(r.horseId)}">Cuidado na cruza · ${esc(stud(careAt(r.harasId)))}</button>` : "";
         return `<tr class="${r.atFoot ? "at-foot" : r.active ? "" : "lapsed"}"><th scope="row">${esc(r.horse)}${where}${tags}</th><td>${esc(r.haras)}</td><td>${r.atFoot ? "ao pé da mãe" : esc(daysLeft(r.until))}</td>` +
-          `<td><button class="tiny" type="button" data-world-renew="${esc(r.horseId)}">${r.atFoot ? "Dar baia" : "Renovar"}</button>${move}${care}${certify}</td></tr>`;
+          `<td><button class="tiny" type="button" data-world-renew="${esc(r.horseId)}">${r.atFoot ? "Dar baia" : "Renovar"} · ${esc(stud(rentAt(r.harasId)))}</button>${move}${care}${certify}</td></tr>`;
       }).join("") +
       `</tbody></table>` +
       (w.registered.some((r) => r.cert) ? `<ul class="cert-list" aria-label="Certificados">${w.registered.filter((r) => r.cert).map((r) => `<li><b>${esc(r.horse)}</b> · ${certLine(r.cert)}</li>`).join("")}</ul>` : "") +
@@ -3080,7 +3180,7 @@ function renderWorld(force = false) {
     ? `<p class="world-books">${w.books.map((row) => `${esc(WORLD_KIND[row.kind] ?? row.kind)}: <b class="${row.amount >= 0 ? "in" : "out"}">${row.amount >= 0 ? "+" : "−"}${esc(stud(Math.abs(row.amount)))}</b>`).join(" · ")}</p>`
     : "";
 
-  host.innerHTML =
+  const html =
     wallet +
     `<h3>Seus cavalos na Liga</h3>` + reg + form +
     (mine.length ? `<h3>Seu haras</h3><p class="world-note">Aluguel recebido até agora: <b>${esc(stud(earned))}</b> · cuidado na cruza recebido: <b id="world-care-earned">${esc(stud(earnedCare))}</b> · certificados: <b id="world-cert-earned">${esc(stud(earnedCert))}</b>. Você define o aluguel entre ${nf(w.fees.rent.min)} e ${nf(w.fees.rent.max)} $STUD por semana e o cuidado na cruza entre ${nf(w.fees.care.min)} e ${nf(w.fees.care.max)} $STUD por potro e o certificado entre ${nf(w.fees.cert.min)} e ${nf(w.fees.cert.max)} $STUD.</p>` : "") +
@@ -3089,12 +3189,23 @@ function renderWorld(force = false) {
     `<h3>Haras</h3><div class="world-grid">${order.map(card).join("")}</div>` +
     books +
     `<p class="world-supply">Token de teste em circulação: ${esc(stud(w.supply.circulating))} · queimado: ${esc(stud(w.supply.burned))} · bolsa de prêmios: ${esc(stud(w.supply.prizes))}</p>`;
+  // nothing new to show: the page keeps what it has, with whatever was chosen in it
+  if (!force && html === worldDrawn && host.innerHTML) return;
+  // a choice made in a form (which haras, which horse) outlives the redraw. Before this the
+  // register form went back to the first haras every few seconds, and the player paid the wrong one.
+  const kept = formChoices(host);
+  host.innerHTML = html;
+  worldDrawn = html;
+  restoreChoices(host, kept, force);
 }
 document.addEventListener("click", (event) => {
   const grant = event.target.closest?.("#world-grant");
   if (grant) return void worldDo(grant, "/api/world/grant", {}, "tokens de teste recebidos");
   const buy = event.target.closest?.("[data-world-buy]");
-  if (buy) return void worldDo(buy, "/api/world/haras/buy", { harasId: buy.dataset.worldBuy }, "haras comprado");
+  const W = worldData;
+  const feeAt = (id, what) => W?.haras.find((h) => h.id === W.registered.find((r) => r.horseId === id)?.harasId)?.[what] ?? 0;
+  const sure = (button, cost) => confirmPay(button, JSON.stringify({ ...button.dataset }), cost, W?.balance ?? 0); // which button, by what it acts on: its class changes when it is armed
+  if (buy) return void (sure(buy, W?.haras.find((h) => h.id === buy.dataset.worldBuy)?.price ?? 0) && worldDo(buy, "/api/world/haras/buy", { harasId: buy.dataset.worldBuy }, "haras comprado"));
   const ride = event.target.closest?.("[data-league-ride]");
   if (ride) {
     if (officialOpen) return;
@@ -3112,20 +3223,24 @@ document.addEventListener("click", (event) => {
   const leaseEnd = event.target.closest?.("[data-lease-end]");
   if (leaseEnd) return void worldDo(leaseEnd, "/api/world/lease/end", { horseId: leaseEnd.dataset.leaseEnd }, "arrendamento encerrado");
   const certify = event.target.closest?.("[data-world-certify]");
-  if (certify) return void worldDo(certify, "/api/world/certify", { horseId: certify.dataset.worldCertify }, "certificado emitido");
+  if (certify) return void (sure(certify, feeAt(certify.dataset.worldCertify, "cert")) && worldDo(certify, "/api/world/certify", { horseId: certify.dataset.worldCertify }, "certificado emitido"));
   const care = event.target.closest?.("[data-world-care]");
-  if (care) return void worldDo(care, "/api/world/care", { horseId: care.dataset.worldCare }, "cuidado na cruza contratado para o próximo potro");
+  if (care) return void (sure(care, feeAt(care.dataset.worldCare, "care")) && worldDo(care, "/api/world/care", { horseId: care.dataset.worldCare }, "cuidado na cruza contratado para o próximo potro"));
   const goHome = event.target.closest?.("[data-league-home]");
   if (goHome) return void worldDo(goHome, "/api/world/league/home", { horseId: goHome.dataset.leagueHome }, "cavalo trazido para casa");
   const goAway = event.target.closest?.("[data-league-away]");
   if (goAway) return void worldDo(goAway, "/api/world/league/away", { horseId: goAway.dataset.leagueAway }, "cavalo mandado para a Liga");
   const renew = event.target.closest?.("[data-world-renew]");
-  if (renew) return void worldDo(renew, "/api/world/renew", { horseId: renew.dataset.worldRenew }, "baia renovada por mais uma semana");
+  if (renew) return void (sure(renew, feeAt(renew.dataset.worldRenew, "rent")) && worldDo(renew, "/api/world/renew", { horseId: renew.dataset.worldRenew }, "baia renovada por mais uma semana"));
 });
 document.addEventListener("submit", (event) => {
   const form = event.target;
   if (form?.id === "world-register") {
     event.preventDefault();
+    const W = worldData;
+    const cost = (W?.fees.register ?? 0) + (W?.haras.find((h) => h.id === form.haras.value)?.rent ?? 0);
+    // the question names the horse and the haras: the key changes with either, so a changed choice asks again
+    if (!confirmPay(form.querySelector("button"), `register|${form.horse.value}|${form.haras.value}`, cost, W?.balance ?? 0)) return;
     return void worldDo(form.querySelector("button"), "/api/world/register", { horseId: form.horse.value, harasId: form.haras.value }, "cavalo registrado na Liga");
   }
   if (form?.id === "lease-offer") {
@@ -3134,6 +3249,11 @@ document.addEventListener("submit", (event) => {
   }
   if (form?.dataset?.leagueEnter) {
     event.preventDefault();
+    const W = worldData;
+    const riding = (W?.leases?.riding ?? []).find((row) => row.horseId === form.horse.value);
+    const fee = W?.league?.fee ?? 0;
+    const cost = riding ? Math.ceil(fee * riding.share / 100) : fee;
+    if (!confirmPay(form.querySelector("button"), `enter|${form.dataset.leagueEnter}|${form.horse.value}`, cost, W?.balance ?? 0)) return;
     return void worldDo(form.querySelector("button"), "/api/world/league/enter", { meetingId: form.dataset.leagueEnter, horseId: form.horse.value }, "cavalo inscrito na reunião");
   }
   if (form?.dataset?.worldHaras) {
@@ -3498,7 +3618,7 @@ function lotCard(lot, v, count) {
       v.stable.guineas < lot.price
         ? `Costs ₲ ${nf(lot.price)} and you hold ₲ ${nf(v.stable.guineas)}.`
         : "Buy this lot.";
-    buy.addEventListener("click", () => act({ type: isHorse ? "buyHorse" : "buyStraw", listingId: lot.id }));
+    payButton(buy, `lot|${lot.id}`, lot.price, v.stable.guineas, gns, () => act({ type: isHorse ? "buyHorse" : "buyStraw", listingId: lot.id }));
     row.append(buy);
     if (!isHorse && !lot.sireGenotype) {
       const certify = document.createElement("button");
@@ -3509,7 +3629,7 @@ function lotCard(lot, v, count) {
         v.stable.guineas < v.certifyCost
           ? `Revealing a genotype costs ₲ ${nf(v.certifyCost)}.`
           : "Reveal this stallion's genotype and his hidden carriers.";
-      certify.addEventListener("click", () => act({ type: "certify", horseId: lot.sireId }));
+      payButton(certify, `certify|${lot.sireId}`, v.certifyCost, v.stable.guineas, gns, () => act({ type: "certify", horseId: lot.sireId }));
       row.append(certify);
     }
   }
@@ -3678,7 +3798,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.80.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.81.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -4148,12 +4268,15 @@ function draw() {
       const breed = document.createElement("button");
       breed.className = "tiny good";
       breed.textContent = "breed";
-      breed.disabled = horse.sex !== "F" || !selectedStraw || Boolean(horse.inFoal);
+      const filly = horse.sex === "F" && horse.age < 2;
+      breed.disabled = horse.sex !== "F" || !selectedStraw || Boolean(horse.inFoal) || filly;
       // A dead button with no reason is the worst kind of dead end: it is the one thing a
       // new stable will click first, holding no covering at all.
       breed.title =
         horse.sex !== "F"
           ? "Only a mare can be covered."
+          : filly
+            ? "Too young to be covered: a filly breeds from two."
           : horse.inFoal
             ? "She is in foal: the foal arrives when the season turns."
             : !selectedStraw

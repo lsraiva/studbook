@@ -58,7 +58,18 @@ test.describe('online, with the world switched on', () => {
     await expect(panel.locator('.world-haras')).toHaveCount(13);
     await expect(panel.locator('.world-haras.house')).toContainText('200 $STUD');
     // buy the first one for sale
-    await panel.locator('[data-world-buy="h001"]').click();
+    // a button that spends asks twice: the first press only says what it costs and what is left
+    const buyHaras = panel.locator('[data-world-buy="h001"]');
+    await buyHaras.click();
+    await expect(buyHaras).toHaveText('Confirmar · 3,000 $STUD · sobra 2,000 $STUD');
+    await expect(buyHaras).toHaveClass(/armed/);
+    await expect(panel.locator('#world-balance')).toHaveText('5,000 $STUD'); // nothing paid yet
+    // pressing anything else takes the question back
+    await panel.locator('#world-balance').click();
+    await expect(buyHaras).toHaveText('Comprar · 3,000 $STUD');
+    await expect(panel.locator('#world-balance')).toHaveText('5,000 $STUD');
+    await buyHaras.click();
+    await buyHaras.click();
     await expect(panel.locator('#world-balance')).toHaveText('2,000 $STUD');
     const mine = panel.locator('.world-haras.mine');
     await expect(mine).toHaveCount(1);
@@ -91,7 +102,16 @@ test.describe('online, with the world switched on', () => {
 
     // the owner registers her own horse through the form
     await panel.locator('#world-register select[name="haras"]').selectOption('h001');
-    await panel.locator('#world-register button[type="submit"]').click();
+    // the choice outlives the panel's own redraws (QA round 10: it went back to the first haras
+    // every few seconds, and the player registered at the wrong one)
+    await page.locator('body').click({ position: { x: 2, y: 2 } }); // leave the field
+    await page.waitForTimeout(6500);
+    await expect(panel.locator('#world-register select[name="haras"]')).toHaveValue('h001');
+    const register = panel.locator('#world-register button[type="submit"]');
+    await register.click();
+    await expect(register).toHaveText('Confirmar · 150 $STUD · sobra 1,886 $STUD'); // 100 of the registry and the week at 50
+    await expect(panel.locator('table[aria-label="Cavalos registrados"] tbody tr')).toHaveCount(0);
+    await register.click();
     await expect(panel.locator('table[aria-label="Cavalos registrados"] tbody tr')).toHaveCount(1);
     await expect(panel.locator('table[aria-label="Cavalos registrados"]')).toContainText('Haras do Vale');
     await expect(panel.locator('#world-balance')).toHaveText('1,922 $STUD'); // 100 burned, and the 14 of the rent that is not hers (7 + 5 + 2)
@@ -152,6 +172,9 @@ test.describe('online, with the world switched on', () => {
     await expect(panel.locator('.world-haras[data-haras="h005"] .world-rent')).toContainText('cuidado na cruza 60 $STUD');
     const before = await panel.locator('#world-balance').innerText();
     await care.click();
+    await expect(care).toHaveText(/^Confirmar · 60 \$STUD · sobra /);
+    await expect(panel.locator('#world-balance')).toHaveText(before);
+    await care.click();
     await expect(panel.locator('.world-tag.care')).toHaveText('cuidado na cruza pago');
     await expect(care).toHaveCount(0);
     await expect(panel.locator('#world-balance')).not.toHaveText(before);
@@ -159,6 +182,8 @@ test.describe('online, with the world switched on', () => {
     // a certificate: the haras signs the horse's rating, class and best courses
     const certify = panel.locator(`[data-world-certify="${mare.id}"]`);
     await expect(certify).toHaveText('Certificar · 50 $STUD');
+    await certify.click();
+    await expect(certify).toHaveText(/^Confirmar · 50 \$STUD · sobra /);
     await certify.click();
     await expect(panel.locator('.world-tag.cert')).toContainText('certificado · nota');
     await expect(panel.locator('.cert-list li')).toContainText(/nota \d,\d\d · Classe [ABC] · melhores pistas: /);

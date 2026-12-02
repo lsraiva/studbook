@@ -2185,3 +2185,6 @@
       .league-result li span { color: var(--dim); font-size: var(--step--1); }
       .league-result li em { font-style: normal; color: var(--brass); float: right; font-variant-numeric: tabular-nums; }
       .league-result li.mine b, #world tr.mine th { color: var(--brass); }
+
+/* a button that spends asks twice: armed, it says what will be paid and what is left */
+button.armed, button.tiny.armed, button.brass.armed { background: var(--note-bg); border-color: var(--brass); color: var(--cream); outline: 2px solid var(--brass); outline-offset: 1px; white-space: normal; }

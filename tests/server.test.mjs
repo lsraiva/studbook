@@ -415,6 +415,31 @@ try {
     ok("a lot in your own room is bought the normal way", ownBuy.status === 400 && /own room/i.test(ownBuy.json.error), ownBuy.json.error);
   }
 
+  /* ---------- a covering bought from another room keeps its sire (QA round 10, R10-17) ---------- */
+  {
+    const lot = (await api("/api/market")).json.lots.find((row) => row.roomCode === sellerRoom && row.kind === "covering" && row.price <= 300 && row.lookId);
+    ok("room A has a covering in the catalogue of every room", Boolean(lot), lot?.horseName);
+    const sireName = lot.horseName.replace(/ covering$/, "");
+    const before = (await api("/api/me", { token: buyerToken })).json.state.view;
+    const sale = await api("/api/market/buy", { method: "POST", token: buyerToken, body: { roomId: lot.roomId, listingId: lot.listingId } });
+    ok("a player in room B buys the covering", sale.status === 200, sale.json.error);
+    const after = (await api("/api/me", { token: buyerToken })).json.state.view;
+    const held = after.straws.find((row) => row.sire === lot.lookId);
+    ok("...it arrives with its sire's name", held?.sireName === sireName, `${held?.sireName} · ${sireName}`);
+    ok("...and his value and bloodline", held?.sireValue === lot.value && held?.sireLineage === lot.lineage && held.suggestedValue > 0, JSON.stringify(held));
+    ok("...the stallion himself does not change rooms", !after.horses.some((horse) => horse.id === lot.lookId));
+    ok("...and the price was paid once", after.stable.guineas === before.stable.guineas - lot.price, `${before.stable.guineas} → ${after.stable.guineas}`);
+    const mare = after.horses.find((horse) => horse.sex === "F" && !horse.retired && horse.age >= 2);
+    if (mare) {
+      const covered = await api("/api/action", { method: "POST", token: buyerToken, body: { action: { type: "breed", mareId: mare.id, strawId: held.id, care: "plain" } } });
+      ok("...and a mare of room B is covered with it", covered.status === 200, covered.json.error);
+      const foal = (await api("/api/me", { token: buyerToken })).json.state.view.lastFoal;
+      ok("...the covering answers with the sire's name and a real chance", foal?.sireName === sireName && foal.chance > 0.3 && foal.chance <= 0.99, JSON.stringify(foal));
+    } else ok("room B has a mare to cover", false, JSON.stringify(after.horses.map((h) => [h.sex, h.age])));
+    const file = JSON.parse(await readFile(join(dataDir, "rooms", (await api("/api/me", { token: buyerToken })).json.state.room.id + ".json"), "utf8"));
+    ok("...and room B keeps the sire's record on disk, marked as from elsewhere", (file.state.gone ?? []).some((row) => row.id === lot.lookId && row.foreign && row.genome));
+  }
+
   /* ---------- the transport the page actually uses ---------- */
   const { CloudSocket } = await import("../assets/net.js");
   const sock = new CloudSocket(base, token);

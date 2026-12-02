@@ -4,7 +4,7 @@
  * underneath with every number; this scene only stages the reveal. Skippable at any time;
  * reduced motion shows the final frame at once.
  */
-import { coatPortrait } from "./coat-portrait.js?v=0.80.0"; // same URL as ui.js: one module, one cache
+import { coatPortrait } from "./coat-portrait.js?v=0.81.0"; // same URL as ui.js: one module, one cache
 
 const el = (tag, cls, text) => {
   const node = document.createElement(tag);
