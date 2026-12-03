@@ -3,7 +3,9 @@
 # See https://docs.fly.io/reference/configuration for information about how to use this file.
 #
 
-app = 'studbook-luann'
+# Production moved here on 2026-12-03 (the first app, in the owner's paid account), and on the same
+# day from Amsterdam to Sao Paulo: the machine and its volume are in gru.
+app = 'studbook'
 primary_region = 'gru'
 
 [build]
