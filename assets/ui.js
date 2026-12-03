@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.82.0";
-import { paintCoat } from "./coat-portrait.js?v=0.82.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.82.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.82.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.83.0";
+import { paintCoat } from "./coat-portrait.js?v=0.83.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.83.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.83.0";
 
 import {
   applyAction,
@@ -1245,7 +1245,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.82.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.83.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2703,7 +2703,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.82.0");
+      module ??= await import("./registry-card.js?v=0.83.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2767,7 +2767,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.82.0");
+  recapModule ??= import("./recap.js?v=0.83.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3869,7 +3869,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.82.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.83.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {

@@ -1178,6 +1178,13 @@ function metrics(now = Date.now()) {
     economy: { ...economy, sources: Math.round(economy.sources), sinks: Math.round(economy.sinks), market: Math.round(economy.market), sinksOverSources: economy.sources > 0 ? Math.round((economy.sinks / economy.sources) * 100) / 100 : null },
     // the test token: what the faucet gave, what was burned, where the rest is, and whether it adds up
     world: WORLD_ON && world ? { ...World.supply(world), haras: world.haras.length, harasOwned: world.haras.filter((h) => h.owner).length, stalls: world.stalls.length, audit: World.audit(world).ok } : null,
+    // the League's day book: what was asked of it and what it gave (0.83). The plan's test for
+    // leaving phase 1 reads here: starts run over starts asked, and meetings called off.
+    league: WORLD_ON && world ? {
+      today: League.report(world, now, 1), last7: League.report(world, now, 7), last30: League.report(world, now, 30),
+      allTime: League.allTime(world),
+      now: { registered: world.stalls.length, stallsPaid: world.stalls.filter((s) => s.until > now).length, entriesHeld: (world.league?.meetings ?? []).filter((m) => m.state === "open" || m.state === "posted").reduce((n, m) => n + m.entries.length, 0) },
+    } : null,
     mints: { total: mints.size, minted: [...mints.values()].filter((m) => m.status === "minted").length, pending: [...mints.values()].filter((m) => m.status === "pending").length },
   };
 }

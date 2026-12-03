@@ -69,6 +69,57 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
   ok("a fee needs the tokens", refused(() => League.enter(poor, { userId: "bia", horseId: "b1", value: v, meetingId: m.id, now: T0 }), "money"));
 }
 
+/* ---------- the day book, for the operator (0.83) ---------- */
+{
+  let w = start();
+  const [m1, m2, m3] = [0, 3, 6].map((i) => w.league.meetings[i]); // three slots, the same class
+  const v = VALUE[m1.class];
+  const empty = League.report(w, T0, 7);
+  ok("a League that has run nothing reports nothing, and no made-up rates", empty.meetings.run === 0 && empty.starts.runRate === null && empty.meetings.calledOffRate === null && empty.players.resultMean === null && empty.daysRecorded === 0);
+  // a meeting run with three entered
+  for (const [userId, horseId] of [["ana", "a1"], ["bia", "b1"], ["cid", "c1"]]) w = League.enter(w, { userId, horseId, value: v, meetingId: m1.id, now: T0 });
+  w = League.post(w, m1.id);
+  const before = { ana: w.balances.ana, bia: w.balances.bia, cid: w.balances.cid };
+  w = League.settle(w, m1.id, { order: [{ horseId: "b1", userId: "bia", name: "Beta" }, { horseId: "hc1", userId: null, name: "Da Casa 1" }, { horseId: "a1", userId: "ana", name: "Alfa" }, { horseId: "hc2", userId: null, name: "Da Casa 2" }, { horseId: "c1", userId: "cid", name: "Gama" }], now: m1.startsAt + 2 * MIN });
+  // a meeting called off with two entered, and one horse scratched from another before it
+  for (const [userId, horseId] of [["ana", "a1"], ["bia", "b1"]]) w = League.enter(w, { userId, horseId, value: v, meetingId: m2.id, now: m1.startsAt + 3 * MIN });
+  w = League.callOff(w, m2.id);
+  w = League.enter(w, { userId: "cid", horseId: "c1", value: v, meetingId: m3.id, now: m1.startsAt + 3 * MIN });
+  w = League.scratch(w, m3.id, "cid");
+  w = League.post(w, m3.id); // nobody left in it
+  const r = League.report(w, m3.startsAt, 1);
+  ok("the day book counts the meetings run, called off and empty", r.meetings.run === 1 && r.meetings.calledOff === 1 && r.meetings.empty === 1, JSON.stringify(r.meetings));
+  ok("...the rate of meetings called off is of those that had horses entered", r.meetings.calledOffRate === 0.5);
+  ok("...starts asked are those that ran and those that did not", r.starts.asked === 6 && r.starts.run === 3 && r.starts.lost === 3 && r.starts.runRate === 0.5, JSON.stringify(r.starts));
+  ok("...three players to a race", r.playersPerRace === 3);
+  const day = w.league.days[new Date(m1.startsAt).toISOString().slice(0, 10)];
+  ok("...each player's fees and prizes are what her balance says", ["ana", "bia", "cid"].every((id) => day.players[id].p === w.balances[id] - before[id] && day.players[id].f === League.ENTRY_FEE && day.players[id].s === 1), JSON.stringify(day.players));
+  ok("...fees and prizes add up to the meeting's", r.fees === 3 * League.ENTRY_FEE && r.prizes === Object.values(day.players).reduce((n, p) => n + p.p, 0));
+  ok("...the mean result is prizes less fees, and the share ahead is counted", r.players.active === 3 && r.players.feesMean === League.ENTRY_FEE && r.players.resultMean === Math.round(((r.prizes - r.fees) / 3) * 10) / 10 && r.players.aheadRate === Math.round((Object.values(day.players).filter((p) => p.p > p.f).length / 3) * 1000) / 1000, JSON.stringify(r.players));
+  ok("...the fees that came back are not counted as spent", day.players.ana.f === League.ENTRY_FEE && w.balances.ana === before.ana + day.players.ana.p);
+  ok("the day book changes no balance, and the world still adds up", World.audit(w).ok);
+  ok("a day outside the window is not read", League.report(w, m3.startsAt + 3 * DAY, 2).meetings.run === 0 && League.report(w, m3.startsAt + 3 * DAY, 7).meetings.run === 1);
+  // only the last KEEP_DAYS days are kept
+  let long = w;
+  for (let d = 1; d <= League.KEEP_DAYS + 5; d += 1) {
+    long = League.ensureMeetings(long, T0 + d * DAY, opts);
+    const m = long.league.meetings.find((x) => x.state === "open" && x.startsAt > T0 + d * DAY);
+    long = League.post(long, m.id);
+  }
+  ok("the day book keeps a fixed number of days", Object.keys(long.league.days).length === League.KEEP_DAYS, String(Object.keys(long.league.days).length));
+  // all time: every account that moved tokens, the faucet's gift left out, the system's own accounts too
+  const all = League.allTime(w);
+  const nets = ["ana", "bia", "cid"].map((id) => w.balances[id] - World.FAUCET);
+  ok("all time counts registry, stalls, fees and prizes, without the faucet", all.players === 3 && all.resultMean === Math.round((nets.reduce((n, x) => n + x, 0) / 3) * 10) / 10 && all.aheadRate === Math.round((nets.filter((x) => x > 0).length / 3) * 1000) / 1000, JSON.stringify(all));
+  // the panel in words: the same figures, and "sem dados" where there is nothing to divide
+  const { leagueReport } = await import("../tools/league-report.mjs");
+  const metrics = { at: "t", league: { today: r, last7: r, last30: r, allTime: all, now: { registered: 3, stallsPaid: 3, entriesHeld: 0 } } };
+  const text = leagueReport(metrics);
+  ok("the panel in words gives the starts, the meetings and the plan's two tests", text.includes("Largadas pedidas: 6 · realizadas: 3 (50%)") && text.includes("canceladas com inscritos: 1 (50%)") && text.includes("Largadas realizadas acima de 95% das pedidas: 50% · não cumprido") && text.includes("Menos de 20% das reuniões canceladas: 50% · não cumprido"), text);
+  ok("...and says there is no data instead of a zero", leagueReport({ league: { today: empty, last7: empty, last30: empty, allTime: { players: 0, resultMean: null, aheadRate: null }, now: { registered: 0, stallsPaid: 0, entriesHeld: 0 } } }).includes("acima de 95% das pedidas: sem dados · sem dados"));
+  ok("...and a server without the League says so", leagueReport({ league: null }).includes("não está ligada"));
+}
+
 /* ---------- running and settling ---------- */
 {
   let w = start();
@@ -385,6 +436,9 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
     ok("server: the runners of the house are named as such", result.result.order.some((r) => r.house && r.stable === "a casa"));
     const metrics = (await api("/api/metrics")).json.world;
     ok("server: the token still adds up, and racing minted nothing", metrics.audit === true && metrics.minted === 3 * World.FAUCET, JSON.stringify(metrics));
+    const book = (await api("/api/metrics")).json.league;
+    ok("server: the operator reads the League's day: the meeting run, its start, the player's fee and prize", book.today.meetings.run >= 1 && book.today.starts.run >= 1 && book.today.starts.runRate === 1 && book.today.players.active >= 1 && book.last7.fees >= League.ENTRY_FEE && book.now.registered >= 1 && typeof book.allTime.resultMean === "number", JSON.stringify(book.today));
+    ok("server: ...and nobody's account is in it", !JSON.stringify(book).includes("@") && !JSON.stringify(book).includes(ana.id ?? " "));
     const disk = JSON.parse(await readFile(join(dataDir, "world.json"), "utf8"));
     ok("server: nothing is left held in stakes without a meeting to answer for it", (disk.balances.stakes ?? 0) === disk.league.meetings.filter((m) => m.state === "open" || m.state === "posted").reduce((n, m) => n + m.entries.reduce((k, e) => k + e.paid, 0), 0));
   } catch (error) {

@@ -28,7 +28,7 @@
  * Pure, like world.mjs: no clock, no disk, no randomness. The race itself is run by the server
  * with the game's own engine; this module is told the finishing order.
  */
-import { move, refuse } from "./world.mjs";
+import { move, refuse, SYSTEM_ACCOUNTS } from "./world.mjs";
 
 export const ENTRY_FEE = 50;
 export const FEE_SPLIT = Object.freeze({ purse: 0.8, burned: 0.1, treasury: 0.1 });
@@ -93,6 +93,27 @@ export function meetingOf(slot, cls, { every, closeBefore }) {
 }
 const league = (world) => world.league ?? { meetings: [], points: {}, record: {} };
 const monthOf = (ms) => new Date(ms).toISOString().slice(0, 7);
+
+/**
+ * The League's day book, for the operator (0.83): what each day asked of the League and what it
+ * gave. A day is the UTC day a meeting was due to start. Kept for KEEP_DAYS days.
+ *   run      meetings run            off     meetings called off with horses entered
+ *   empty    meetings nobody entered  starts  entries that ran
+ *   lost     entries that did not run (their meeting called off, or the horse scratched)
+ *   fees     entry fees of the meetings run        prizes  paid to players
+ *   players  { userId: { s: starts, f: fees paid, p: prizes received } }
+ */
+export const KEEP_DAYS = 60;
+const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+function dayBook(world, ms) {
+  world.league = league(world);
+  const days = (world.league.days ??= {});
+  const key = dayOf(ms);
+  const day = (days[key] ??= { run: 0, off: 0, empty: 0, starts: 0, lost: 0, fees: 0, prizes: 0, players: {} });
+  for (const old of Object.keys(days).sort().slice(0, -KEEP_DAYS)) delete days[old];
+  return day;
+}
+const playerOf = (day, userId) => (day.players[userId] ??= { s: 0, f: 0, p: 0 });
 
 /** Keep the next `ahead` meetings on the card. Returns the same world if nothing is missing. */
 export function ensureMeetings(world, now, { every = HOUR / 4, closeBefore = 60_000, ahead = 4 } = {}) {
@@ -181,6 +202,7 @@ export function scratch(world, meetingId, userId) {
   refund(next, entry);
   const mine = meetingOfId(next, meetingId);
   mine.entries = mine.entries.filter((e) => e.userId !== userId);
+  dayBook(next, mine.startsAt).lost += 1;
   return next;
 }
 
@@ -219,6 +241,7 @@ export function post(world, meetingId) {
   if (meeting.state !== "open") return world;
   const next = structuredClone(world);
   meetingOfId(next, meetingId).state = meeting.entries.length ? "posted" : "void";
+  if (!meeting.entries.length) dayBook(next, meeting.startsAt).empty += 1;
   return next;
 }
 
@@ -230,6 +253,8 @@ export function callOff(world, meetingId) {
   const mine = meetingOfId(next, meetingId);
   for (const entry of mine.entries) refund(next, entry);
   mine.state = "void";
+  const day = dayBook(next, mine.startsAt);
+  if (mine.entries.length) { day.off += 1; day.lost += mine.entries.length; } else day.empty += 1;
   return next;
 }
 
@@ -299,6 +324,22 @@ export function settle(world, meetingId, { order, hash = null, now }) {
     if (row.wins === 1 && (next.registry ?? {})[runner.horseId]?.how === "born") award(next, { kind: "homebred", ...base });
     if (entry?.harasId) { const wins = (next.league.harasWins ??= {}); wins[entry.harasId] = (wins[entry.harasId] ?? 0) + 1; }
   });
+  const day = dayBook(next, mine.startsAt);
+  day.run += 1;
+  day.starts += mine.entries.length;
+  day.fees += fees;
+  for (const entry of mine.entries) {
+    playerOf(day, entry.userId).s += 1;
+    for (const part of partsOf(entry)) playerOf(day, part.userId).f += part.amount;
+  }
+  for (const prize of prizes) {
+    if (!prize.userId) continue;
+    const entry = mine.entries.find((e) => e.horseId === prize.horseId);
+    const riders = prize.rider ?? prize.amount;
+    playerOf(day, prize.userId).p += riders;
+    if (prize.rider !== undefined && entry?.ownerId) playerOf(day, entry.ownerId).p += prize.amount - prize.rider;
+    day.prizes += prize.amount;
+  }
   mine.state = "run";
   mine.result = { at: now, hash, fees, purse, subsidy, burned, order: order.map((runner, index) => ({ place: index + 1, horseId: runner.horseId, name: runner.name, house: !runner.userId, userId: runner.userId ?? null, prize: prizes[index]?.amount ?? 0, ...(prizes[index]?.rider !== undefined ? { rider: prizes[index].rider } : {}) })) };
   return next;
@@ -342,6 +383,7 @@ export function closeMonth(world, now) {
     const pool = monthPool(burned);
     const paid = monthShares(next.league.points[season.month], pool);
     for (const row of paid) move(next, "rewards", row.userId, row.amount, "emission", "monthPrize");
+    if (paid.length) { const day = dayBook(next, now); for (const row of paid) { playerOf(day, row.userId).p += row.amount; day.monthPrize = (day.monthPrize ?? 0) + row.amount; } }
     const emitted = paid.reduce((n, row) => n + row.amount, 0);
     // the first three of the table keep the month's trophy, whether or not there was a pool to share
     ["monthChampion", "monthSecond", "monthThird"].slice(0, MONTH_PODIUM).forEach((kind, place) => { if (paid[place]) award(next, { kind, at: now, userId: paid[place].userId, month: season.month, points: paid[place].points }); });
@@ -412,5 +454,62 @@ export function leagueView(world, userId, { now, nameOf = () => null } = {}) {
     table: table.slice(0, 20),
     trophies: trophyView(world, userId, { nameOf }),
     record: Object.fromEntries(world.stalls.filter((s) => s.userId === userId).map((s) => [s.horseId, l.record[s.horseId] ?? { starts: 0, wins: 0, places: 0, earned: 0 }])),
+  };
+}
+
+
+/**
+ * The operator's reading of the day book: the last `days` days up to `now`, added up.
+ * Rates are null where there is nothing to divide by, never a made-up zero.
+ */
+export function report(world, now, days) {
+  const book = league(world).days ?? {};
+  const keys = Array.from({ length: days }, (_, i) => dayOf(now - i * 86_400_000));
+  const sum = { run: 0, off: 0, empty: 0, starts: 0, lost: 0, fees: 0, prizes: 0, monthPrize: 0 };
+  const players = new Map();
+  let recorded = 0;
+  for (const key of keys) {
+    const day = book[key];
+    if (!day) continue;
+    recorded += 1;
+    for (const field of Object.keys(sum)) sum[field] += day[field] ?? 0;
+    for (const [userId, row] of Object.entries(day.players ?? {})) {
+      const mine = players.get(userId) ?? { s: 0, f: 0, p: 0 };
+      mine.s += row.s; mine.f += row.f; mine.p += row.p;
+      players.set(userId, mine);
+    }
+  }
+  const rate = (a, b) => (b > 0 ? Math.round((a / b) * 1000) / 1000 : null);
+  const mean = (list) => (list.length ? Math.round((list.reduce((n, v) => n + v, 0) / list.length) * 10) / 10 : null);
+  const rows = [...players.values()];
+  const asked = sum.starts + sum.lost;
+  return {
+    days, daysRecorded: recorded,
+    meetings: { run: sum.run, calledOff: sum.off, empty: sum.empty, calledOffRate: rate(sum.off, sum.run + sum.off) },
+    starts: { asked, run: sum.starts, lost: sum.lost, runRate: rate(sum.starts, asked) },
+    playersPerRace: rate(sum.starts, sum.run),
+    players: {
+      active: rows.length,
+      // entry fees and prizes only: the rent of a stall and the registry are in `allTime` below
+      feesMean: mean(rows.map((r) => r.f)),
+      prizesMean: mean(rows.map((r) => r.p)),
+      resultMean: mean(rows.map((r) => r.p - r.f)),
+      aheadRate: rate(rows.filter((r) => r.p - r.f > 0).length, rows.length),
+    },
+    fees: sum.fees, prizes: sum.prizes, monthPrize: sum.monthPrize,
+  };
+}
+
+/**
+ * Every account that ever spent or received $STUD, with everything counted (registry, stalls,
+ * services, fees, prizes, rent received, haras bought) except what the test faucet gave.
+ */
+export function allTime(world) {
+  const moved = Object.entries(world.books ?? {}).filter(([account]) => !SYSTEM_ACCOUNTS.includes(account)).map(([, kinds]) => kinds).filter((kinds) => Object.keys(kinds).some((kind) => kind !== "faucet"));
+  const list = moved.map((kinds) => Object.entries(kinds).filter(([kind]) => kind !== "faucet").reduce((n, [, v]) => n + v, 0));
+  return {
+    players: list.length,
+    resultMean: list.length ? Math.round((list.reduce((n, v) => n + v, 0) / list.length) * 10) / 10 : null,
+    aheadRate: list.length ? Math.round((list.filter((v) => v > 0).length / list.length) * 1000) / 1000 : null,
   };
 }
