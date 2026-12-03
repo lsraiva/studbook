@@ -1,6 +1,6 @@
 # Release 0.84.0 — the three items of QA round 10 that were still open
 
-State: **not deployed** (branch `fix/qa-open-20261203`).
+State: **deployed** 2026-12-03 to the app `studbook` (gru), revision `24a709d` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261203T180156Z` (SHA256 `15effc04…b5f2`, matched on the machine), restore tested: 36 accounts, 1,208 horses, 0 problems; the 0.84 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. After the deploy, of 116 token intents 43 read as pending and 4 as minted, where the day before none was pending: the horses of the 8 accounts with a wallet are claimable. The world's audit is true.
 
 ## Tokens "unclaimed" on an account that has a wallet (R10-21)
 
