@@ -5069,6 +5069,23 @@ function openMore() {
   sound.textContent = el("sound")?.textContent ?? "som";
   sound.addEventListener("click", () => { el("sound")?.click(); sound.textContent = el("sound")?.textContent ?? "som"; });
   sheet.append(sound);
+  // who is signed in and the way out: on a phone they are here, not in the header, which is one line
+  const who = document.querySelector(".bar .whoami");
+  if (who) {
+    const line = document.createElement("div");
+    line.className = "more-who";
+    line.dataset.noI18n = "";
+    const mail = document.createElement("span");
+    mail.textContent = who.querySelector(".hint")?.textContent ?? "";
+    const out = document.createElement("button");
+    out.type = "button";
+    out.className = "tiny";
+    out.id = "more-signout";
+    out.textContent = "sair";
+    out.addEventListener("click", () => who.querySelector("button")?.click());
+    line.append(mail, out);
+    sheet.append(line);
+  }
   sheet.hidden = false;
   el("tab-more")?.setAttribute("aria-expanded", "true");
 }

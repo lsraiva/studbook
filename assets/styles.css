@@ -2256,12 +2256,16 @@ button.armed, button.tiny.armed, button.brass.armed { background: var(--note-bg)
   .more-item { min-height: 48px; border: 1px solid var(--line); border-radius: 10px; background: var(--ink-3); color: var(--cream); font-size: 0.92rem; }
   .more-item[aria-current="true"] { border-color: var(--brass); color: var(--brass); }
   .more-item.more-sound { grid-column: 1 / -1; background: transparent; color: var(--muted); font-size: 0.82rem; }
+  .more-who { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; font-size: 0.8rem; color: var(--muted); }
+  .more-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .more-who button { min-height: 44px; flex: none; }
   /* room for the bar, so the last thing on a page is not under it */
   body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
   #toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
   /* the header: the name, the balance and whether the game is online. The rest is on the screens */
-  .bar { flex-wrap: nowrap; gap: 0.4rem; }
-  .bar .pill:has(#season), .bar #condition-pill, .bar #sound { display: none; }
+  /* (it may still wrap: a line that could not would push the page wider than the phone) */
+  .bar { flex-wrap: wrap; gap: 0.4rem; }
+  .bar .pill:has(#season), .bar #condition-pill, .bar #sound, .bar .whoami { display: none; }
   .bar .brand { font-size: 1.05rem; }
   /* the next step, on the screens that are not the stable: one line and its button */
   body:not([data-screen="yard"]) #nextstep .luck, body:not([data-screen="yard"]) #nextstep .roomline { display: none; }

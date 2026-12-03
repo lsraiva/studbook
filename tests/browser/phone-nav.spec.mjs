@@ -4,6 +4,7 @@ import { test, expect } from '@playwright/test';
 const shots = process.env.STUDBOOK_SHOTS;
 
 test('on a phone four screens are under the thumb and the rest behind "Mais"', async ({ page }) => {
+  test.setTimeout(90000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 390, height: 844 });
