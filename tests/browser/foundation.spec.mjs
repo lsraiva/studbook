@@ -11,6 +11,7 @@ async function boot(page) {
 }
 
 test('one physical click advances one meeting, including season rollover', async ({ page }) => {
+  test.setTimeout(90000); // five meetings played through: close to the default limit on a busy runner
   const errors=[]; page.on('pageerror', (e) => errors.push(e.message));
   await boot(page);
   await page.locator('[data-screen="racing"]').click();

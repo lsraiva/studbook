@@ -253,8 +253,8 @@ const DICT = new Map(Object.entries({
   "Once per stable, at the cheapest price you will ever see.": "Uma vez por estábulo, pelo menor preço que você verá.",
   "A mare in foal cannot be covered again. The foal arrives when the season turns, so running the season is what brings it into the yard.":
     "Uma égua prenha não pode ser coberta de novo. O potro chega na virada da temporada; é disputar a temporada que o traz ao estábulo.",
-  "Five goings, three meetings a season, so the calendar never runs the same card twice in a row. The weights below are read live from the rules the engine scores with rather than copied, and the card marked next up is the one your entries will run on.":
-    "Cinco pistas, três reuniões por temporada: o calendário nunca repete a mesma ficha em sequência. Os pesos abaixo vêm ao vivo das regras do motor, e a ficha marcada como próxima é onde suas inscrições vão correr.",
+  "Five goings, four meetings a season, so the calendar never runs the same card twice in a row. The weights below are read live from the rules the engine scores with rather than copied, and the card marked next up is the one your entries will run on.":
+    "Cinco pistas, quatro reuniões por temporada: o calendário nunca repete a mesma ficha em sequência. Os pesos abaixo vêm ao vivo das regras do motor, e a ficha marcada como próxima é onde suas inscrições vão correr.",
   "Name the genetics you want and the price you will pay: a rival holding a matching covering fills it at the next season. Asking across lineages is how fresh blood gets into a herd.":
     "Escolha a genética desejada e o preço que pagará: um rival com cobertura compatível atende na próxima temporada. Pedir de outra linhagem é como sangue novo entra no plantel.",
   "Certify a lot to reveal the sire's genotype and its hidden carriers, then buy the covering and put it to your best mare.":
@@ -530,6 +530,7 @@ const DICT = new Map(Object.entries({
   "Too young to be covered: a filly breeds from two.": "Nova demais para ser coberta: a potra cria a partir dos dois anos.",
   "FIRSTS": "PRIMEIRAS CONQUISTAS",
   "receipt": "recibo",
+  "You hold none of this: buy one first.": "Você não tem este item: compre um primeiro.",
   "winner": "vencedor",
   "a nose": "um focinho",
   "a neck": "um pescoço",
@@ -624,7 +625,7 @@ function lateGame(text) {
   m = text.match(/^(.+) finished (\d+) of (\d+) in the (\w+), ([\d.]+) behind — lost it on ([a-z -]+?)(?:, and (push|steady|hold) was the wrong instruction for a (\w+))?\.$/);
   if (m) return `${m[1]} chegou em ${m[2]}º de ${m[3]} na ${cond(m[4])}, ${m[5]} atrás — perdeu em ${LOST_ON[m[6]] ?? m[6]}${m[7] ? `, e ${TACTIC_PT[m[7]]} foi a instrução errada para ${cond(m[8])}` : ""}.`;
   m = text.match(/^(\w+) meeting: (.+) wins a pot of ([\d,.]+) GNS from (\d+) runners\.$/);
-  if (m) return `Reunião de ${cond(m[1])}: ${m[2]} leva o prêmio de ${m[3]} GNS entre ${m[4]} corredores.`;
+  if (m) return `Reunião de ${cond(m[1])}: ${m[2]} leva o prêmio de ₲ ${m[3]} entre ${m[4]} corredores.`;
   m = text.match(/^(.+) is in foal to (.+) — due next season\.$/);
   if (m) return `${m[1]} está prenha de ${m[2]} — o potro nasce na próxima temporada.`;
   m = text.match(/^(.+) covered by (.+) \(vintage (\d+)\)\.$/);
@@ -632,9 +633,9 @@ function lateGame(text) {
   m = text.match(/^Season (\d+) opens\. Condition: (\w+)\.$/);
   if (m) return `Temporada ${m[1]} aberta. Condição: ${cond(m[2])}.`;
   m = text.match(/^(.+) was bought in at the house floor for ([\d,.]+) GNS\.$/);
-  if (m) return `${m[1]} foi recomprado pela casa no preço mínimo de ${m[2]} GNS.`;
+  if (m) return `${m[1]} foi recomprado pela casa no preço mínimo de ₲ ${m[2]}.`;
   m = text.match(/^(.+)'s barn was full: (\d+) coverings? went to the market at ([\d,.]+) GNS(?: and (\d+) were culled)?\.$/);
-  if (m) return `O depósito de ${m[1]} lotou: ${plural(m[2], "cobertura foi", "coberturas foram")} ao mercado por ${m[3]} GNS${m[4] ? ` e ${m[4]} foram descartadas` : ""}.`;
+  if (m) return `O depósito de ${m[1]} lotou: ${plural(m[2], "cobertura foi", "coberturas foram")} ao mercado por ₲ ${m[3]}${m[4] ? ` e ${m[4]} foram descartadas` : ""}.`;
 
   // the horse card
   m = text.match(/^₲ ([\d,.]+) a season$/);
@@ -706,6 +707,8 @@ function lateGame(text) {
 }
 
 const PATTERNS = [
+  [/^(\d+) wins?$/, (m, n) => `${n} ${n === "1" ? "vitória" : "vitórias"}`],
+  [/^([\d.,]+) ₲$/, "₲ $1"],
   [/^(.+) behind$/, (m, d) => `${translate(d)} atrás`],
   [/^(.+) consigns (.+) at ([\d.,]+) GNS\.$/, "$1 consigna $2 por ₲ $3."],
   [/^(.+) offers a straw from (.+) at ([\d.,]+) GNS\.$/, "$1 oferece uma cobertura de $2 por ₲ $3."],
@@ -766,8 +769,8 @@ const PATTERNS = [
   [/^(.+) is near elite$/, "$1 agora está perto da elite"],
   [/^(\d+) in training$/i, "$1 em treinamento"],
   [/^season (\d+)$/i, "temporada $1"],
-  [/^buy (?:horse )?([\d.,]+)\s*₲$/i, "comprar $1 ₲"],
-  [/^buy · ([\d.,]+)\s*₲$/i, "comprar · $1 ₲"],
+  [/^buy (?:horse )?([\d.,]+)\s*₲$/i, "comprar · ₲ $1"],
+  [/^buy · ([\d.,]+)\s*₲$/i, "comprar · ₲ $1"],
   [/^([\d.,]+) of ([\d.,]+)$/i, "$1 de $2"],
   [/^(.+) · age (\d+)$/i, "$1 · $2 anos"],
   [/^(.+) · season (\d+)$/i, "$1 · temporada $2"],
@@ -819,8 +822,8 @@ export function translate(value) {
     .replaceAll("sem corridas · sem corridas", "sem corridas");
   output = output.replaceAll("upkeep", "manutenção");
   output = output.replace(/^value /, "valor ");
-  if (/^Five goings, three meetings a season/.test(output)) {
-    output = "Cinco pistas e três reuniões por temporada: o calendário não repete a mesma ficha em sequência. Os pesos vêm das regras do motor, e a ficha marcada como";
+  if (/^Five goings, four meetings a season/.test(output)) {
+    output = "Cinco pistas e quatro reuniões por temporada: o calendário não repete a mesma ficha em sequência. Os pesos vêm das regras do motor, e a ficha marcada como";
   }
   if (output !== compact) return lead + output + tail;
   return value;
