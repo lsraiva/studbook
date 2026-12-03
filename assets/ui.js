@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.86.0";
-import { paintCoat } from "./coat-portrait.js?v=0.86.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.86.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.86.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.87.0";
+import { paintCoat } from "./coat-portrait.js?v=0.87.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.87.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.87.0";
 
 import {
   applyAction,
@@ -1285,7 +1285,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.86.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.87.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2397,6 +2397,7 @@ function renderShop(v) {
       use.className = "tiny";
       use.textContent = "use";
       use.disabled = !(item.held > 0);
+      if (use.disabled) use.title = "You hold none of this: buy one first.";
       use.addEventListener("click", () => {
         if (item.key === "pass") {
           act({ type: "useItem", item: "pass" });
@@ -2757,7 +2758,7 @@ function renderRanking(v) {
       prize.textContent = `₲ ${nf(row.prizes)}`;
       const line = document.createElement("span");
       line.className = "podium-line";
-      for (const [i, text] of [`${nf(row.wins)} wins`, `best ${nf(row.best, 2)}`].entries()) {
+      for (const [i, text] of [`${nf(row.wins)} ${row.wins === 1 ? "win" : "wins"}`, `best ${nf(row.best, 2)}`].entries()) {
         if (i) line.append(document.createTextNode(" · "));
         const part = document.createElement("span");
         part.textContent = text;
@@ -2882,7 +2883,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.86.0");
+      module ??= await import("./registry-card.js?v=0.87.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2946,7 +2947,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.86.0");
+  recapModule ??= import("./recap.js?v=0.87.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3174,7 +3175,7 @@ function worldTick(v) {
 // the league moves on its own clock: look again while the panel is there, whatever else is happening
 setInterval(() => { if (view?.world && !document.hidden && !officialOpen) worldTick(view); }, 5_000);
 async function worldDo(button, path, body, done) {
-  if (button) button.disabled = true;
+  if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); button.classList.add("busy"); button.textContent = "Aguarde…"; }
   try {
     await worldCall(path, body);
     if (done) toast(done);
@@ -3217,7 +3218,8 @@ function renderLeague(w) {
         `<button class="brass" type="submit">Inscrever · ${esc(stud(l.fee))}</button></form>` +
         fit.slice(0, 3).map((r) => { const t = traitsOf(r.horseId); return t ? `<p class="league-traits"><b>${esc(String(r.horse).replace(/ · arrendado$/, ""))}</b> · <span class="world-tag type-${horseType(t)}">${horseType(t)}</span> ${esc(traitLine(t))}</p>` : ""; }).join("");
     } else {
-      act = `<span class="hint">sem cavalo seu desta classe com baia paga</span>`;
+      const taken = [...active.values()].some((r) => l.classes[r.horseId] === m.class && busy.has(r.horseId));
+      act = `<span class="hint">${taken ? "seu cavalo desta classe já está inscrito em outra reunião" : "sem cavalo seu desta classe com baia paga"}</span>`;
     }
     return `<article class="league-meeting${m.mine ? " mine" : ""}" data-meeting="${esc(m.id)}"><div><h4>Classe ${esc(m.class)} · ${esc(LEAGUE_GOING[m.going] ?? m.going)}${m.divisions ? ` · divisão ${nf(m.division)} de ${nf(m.divisions)}` : ""}</h4>` +
       `<p class="world-meta">${m.state === "posted" ? "na largada" : `largada em <span class="countdown" data-closes="${m.startsAt}" role="timer">${remaining(m.startsAt)}</span>`} · ${nf(m.entered)} ${m.entered === 1 ? "inscrito" : "inscritos"} · bolsa estimada ${esc(stud(purse))}</p></div>` +
@@ -3258,7 +3260,8 @@ function renderLeague(w) {
     (l.results.length ? `<h3>Últimos resultados</h3><div class="league-results">${l.results.map(result).join("")}</div>` : "") +
     `<h3>Tabela de ${esc(monthName(l.month))}</h3>` + prize + table + last + trophies;
 }
-const nf2 = (value) => Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// the same decimal mark as every other figure of the game (the certificate alone used a comma)
+const nf2 = (value) => Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** A certificate in one line: rating, class, best courses, who signed it and when. */
 function certLine(cert) {
   const courses = (cert.courses ?? []).map((c) => String(LEAGUE_GOING[c.going] ?? c.going).split(" · ")[0]).join(", ");
@@ -3397,11 +3400,14 @@ function renderWorld(force = false) {
       : "") +
     (!L.mine.length && !offerable.length ? `<p class="hint">Para oferecer um cavalo em arrendamento ele precisa estar registrado, com baia paga e classe na Liga.</p>` : "");
 
+  const buyHaras = (h, label) => w.balance >= h.price
+    ? `<button class="brass" type="button" data-world-buy="${esc(h.id)}">${esc(label)}</button>`
+    : `<button class="brass" type="button" data-world-buy="${esc(h.id)}" disabled>${esc(label)}</button><p class="hint world-short">Faltam ${esc(stud(h.price - w.balance))} no seu saldo.</p>`;
   const card = (h) => {
     const head = `<h4>${esc(h.name)}</h4><p class="world-meta">${h.house ? "da casa" : h.owner ? `de ${esc(h.owner)}` : "à venda"} · ${nf(h.free)} de ${nf(h.stalls)} baias livres${h.wins ? ` · ${nf(h.wins)} ${h.wins === 1 ? "vitória" : "vitórias"} na Liga` : ""}</p>`;
     const rent = `<p class="world-rent"><b>${esc(stud(h.rent))}</b> por semana · cuidado na cruza <b>${esc(stud(h.care))}</b> · certificado <b>${esc(stud(h.cert))}</b></p>`;
     let foot = "";
-    if (h.price) foot = `<button class="brass" type="button" data-world-buy="${esc(h.id)}">Comprar · ${esc(stud(h.price))}</button>`;
+    if (h.price) foot = buyHaras(h, `Comprar · ${stud(h.price)}`);
     if (h.mine) {
       foot =
         `<form class="world-owner" data-world-haras="${esc(h.id)}" novalidate><label>Aluguel <input name="rent" type="number" inputmode="numeric" min="${w.fees.rent.min}" max="${w.fees.rent.max}" value="${h.rent}"></label>` +
@@ -3432,7 +3438,7 @@ function renderWorld(force = false) {
       : `<article class="world-haras lot" data-haras="${esc(h.id)}" data-lot="${lot.count}"><h4>${nf(lot.count)} haras à venda <small>· iguais</small></h4>` +
         `<p class="world-meta">${nf(h.stalls)} baias cada · nenhum dono ainda</p>` +
         `<p class="world-rent"><b>${esc(stud(h.rent))}</b> por semana · cuidado na cruza <b>${esc(stud(h.care))}</b> · certificado <b>${esc(stud(h.cert))}</b> <span class="hint">(o dono muda depois)</span></p>` +
-        `<button class="brass" type="button" data-world-buy="${esc(h.id)}">Comprar ${esc(h.name)} · ${esc(stud(h.price))}</button></article>`;
+        buyHaras(h, `Comprar ${h.name} · ${stud(h.price)}`) + `</article>`;
   }
 
   const chip = `<p class="world-chip">Seu saldo: <b>${esc(stud(w.balance))}</b></p>`;
@@ -3461,6 +3467,7 @@ document.addEventListener("click", (event) => {
   const ride = event.target.closest?.("[data-league-ride]");
   if (ride) {
     if (officialOpen) return;
+    ride.disabled = true; // one press is enough: a second one used to be needed while the first was still loading
     return void rideOfficialOnline(leagueRace(ride.dataset.leagueRide)).catch((error) => {
       document.querySelectorAll(".race-stage").forEach((node) => node.remove());
       document.body.classList.remove("stage-open");
@@ -4050,7 +4057,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.86.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.87.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -5270,7 +5277,7 @@ function accountGate(base, message = "") {
     `<p class="hint">Entre para continuar com seus cavalos e progresso salvo. ` +
     `A demonstração offline fica somente neste navegador.</p>` +
     `<label>email<input name="email" type="email" autocomplete="email" required /></label>` +
-    `<label>password<input name="password" type="password" minlength="8" autocomplete="current-password" required /></label>` +
+    `<label>password <small data-no-i18n>(mínimo de 8 caracteres)</small><input name="password" type="password" minlength="8" autocomplete="current-password" required /></label>` +
     `<label class="gate-stable">stable name <small>(to create a stable · optional)</small><input name="stable" type="text" maxlength="24" autocomplete="organization" /></label>` +
     `<p class="gate-error" role="alert">${esc(message)}</p>` +
     `<div class="row"><button class="good" name="login" type="submit">Entrar</button>` +
@@ -5352,6 +5359,7 @@ function mountWho(user) {
       /* the token is going away either way */
     }
     tokenStore.set(null);
+    try { history.replaceState(null, "", location.pathname + location.search); } catch { /* the reload still signs out */ }
     location.reload();
   });
   pill.append(out);
@@ -5678,8 +5686,9 @@ const leagueRace = (meetingId) => ({
   league: true,
 });
 async function rideOfficialOnline(source = ROOM_RACE) {
-  const { SideRaceScene } = await import("./race/side-scene.js");
   const stage = officialStage();
+  let SideRaceScene;
+  try { ({ SideRaceScene } = await import("./race/side-scene.js")); } catch (error) { stage.remove(); throw error; }
   const refresh = source.after;
   let scene = null;
   let timer = 0;

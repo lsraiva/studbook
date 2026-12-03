@@ -2288,3 +2288,14 @@ button.armed, button.tiny.armed, button.brass.armed { background: var(--note-bg)
 .account-form button, #account-signout { min-height: 44px; }
 #account-note.bad { color: var(--red); }
 @media (max-width: 640px) { .market-filter select, .market-filter input[type="search"] { flex: 1 1 100%; } }
+
+/* ---- 0.87: leftovers of QA round 10 ---- */
+button.busy { opacity: 0.75; cursor: progress; }
+.world-short { margin: 0.2rem 0 0; color: var(--red); }
+/* the field's table on a narrow or much-zoomed screen: each runner is a card, and no word is cut letter by letter */
+@media (max-width: 640px) {
+  .runner { grid-template-columns: minmax(0, 1fr); gap: 0.2rem; padding: 0.7rem 0.4rem; }
+  .runner > * { min-width: 0; }
+  .runner-name, .runner-stable, .runner em, .runner small { overflow-wrap: break-word; word-break: normal; hyphens: none; }
+  .runner-odds { justify-self: start; text-align: left; }
+}

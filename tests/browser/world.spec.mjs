@@ -59,6 +59,9 @@ test.describe('online, with the world switched on', () => {
     await expect(panel.locator('.world-test')).toHaveText('teste');
     await expect(panel.locator('#world-balance')).toHaveText('0 $STUD');
     await expect(panel.locator('.world-note').first()).toContainText('não tem valor');
+    // with no tokens a haras is not offered as if it could be bought: the button is off and says what is missing
+    await expect(page.locator('#haras-panel [data-world-buy="h001"]')).toBeDisabled();
+    await expect(page.locator('#haras-panel .world-short')).toContainText('Faltam 3,000 $STUD');
     // the faucet
     await panel.locator('#world-grant').click();
     await expect(panel.locator('#world-balance')).toHaveText('5,000 $STUD');
@@ -73,6 +76,8 @@ test.describe('online, with the world switched on', () => {
     await expect(haras.locator('.world-haras')).toHaveCount(2);
     await expect(haras.locator('.world-haras.lot')).toContainText('12 haras à venda');
     await expect(haras.locator('.world-haras.house')).toContainText('200 $STUD');
+    await expect(haras.locator('[data-world-buy="h001"]')).toBeEnabled();
+    await expect(haras.locator('.world-short')).toHaveCount(0);
     // buy the first one for sale
     // a button that spends asks twice: the first press only says what it costs and what is left
     const buyHaras = haras.locator('[data-world-buy="h001"]');
@@ -236,7 +241,7 @@ test.describe('online, with the world switched on', () => {
     await expect(certify).toHaveText(/^Confirmar · 50 \$STUD · sobra /);
     await certify.click();
     await expect(panel.locator('.world-tag.cert')).toContainText('certificado · nota');
-    await expect(panel.locator('.cert-list li')).toContainText(/nota \d,\d\d · Classe [ABC] · melhores pistas: /);
+    await expect(panel.locator('.cert-list li')).toContainText(/nota \d\.\d\d · Classe [ABC] · melhores pistas: /);
     await expect(panel.locator('.cert-list li')).toContainText('Haras Nº 5');
     await expect(panel.locator(`[data-world-certify="${mare.id}"]`)).toHaveText('Novo certificado · 50 $STUD');
     await expect(page.locator('#statement-stud')).toContainText(/Certificados\s*−50 \$STUD/);
