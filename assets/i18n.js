@@ -530,6 +530,9 @@ const DICT = new Map(Object.entries({
   "Too young to be covered: a filly breeds from two.": "Nova demais para ser coberta: a potra cria a partir dos dois anos.",
   "FIRSTS": "PRIMEIRAS CONQUISTAS",
   "receipt": "recibo",
+  "winner": "vencedor",
+  "a nose": "um focinho",
+  "a neck": "um pescoço",
   "covering": "cobertura"
 }));
 
@@ -652,8 +655,9 @@ function lateGame(text) {
   if (m) return `venceu a ${cond(m[1])} — prêmio de ${m[2]} ₲ entre ${m[3]} corredores`;
   m = text.match(/^won by (.+) clear of the runner-up$/);
   if (m) return `venceu por ${margin(m[1])} à frente do segundo`;
-  m = text.match(/^(\d+)(?:st|nd|rd|th) · (.+) — beaten ([\d.]+), won ([\d,.]+) ₲ · ran (push|steady|hold)$/);
-  if (m) return `${m[1]}º · ${m[2]} — atrás ${m[3]}, ganhou ${m[4]} ₲ · ${TACTIC_PT[m[5]]}`;
+  m = text.match(/^(\d+)(?:st|nd|rd|th) · (.+) — beaten (.+?), won ([\d,.]+) ₲(?: · ran (push|steady|hold))?$/);
+  // (a figure alone is how the result was written until 0.83)
+  if (m) return `${m[1]}º · ${m[2]} — ${/^[\d.]+$/.test(m[3]) ? `atrás ${m[3]}` : `${margin(m[3])} atrás`}, ganhou ${m[4]} ₲${m[5] ? ` · ${TACTIC_PT[m[5]]}` : ""}`;
   m = text.match(/^(\d+) runs? · (\d+) wins? · (\d+) placings? · ₲ ([\d,.]+) earned(?: · best: (\d+) of (\d+), season (\d+))?$/);
   if (m) return `${plural(m[1], "corrida", "corridas")} · ${plural(m[2], "vitória", "vitórias")} · ${plural(m[3], "colocação", "colocações")} · ₲ ${m[4]} em prêmios${m[5] ? ` · melhor: ${m[5]}º de ${m[6]}, temporada ${m[7]}` : ""}`;
 
@@ -702,6 +706,9 @@ function lateGame(text) {
 }
 
 const PATTERNS = [
+  [/^(.+) behind$/, (m, d) => `${translate(d)} atrás`],
+  [/^(.+) consigns (.+) at ([\d.,]+) GNS\.$/, "$1 consigna $2 por ₲ $3."],
+  [/^(.+) offers a straw from (.+) at ([\d.,]+) GNS\.$/, "$1 oferece uma cobertura de $2 por ₲ $3."],
   [/^first win — season (\d+), (.+), with (.+)$/, "primeira vitória — temporada $1, $2, com $3"],
   [/^first placing — (2nd|3rd) in season (\d+), (.+)$/, (m, at, n, where) => `primeira colocação — ${at === "2nd" ? "2º" : "3º"} na temporada ${n}, ${where}`],
   [/^first foal — season (\d+), (.+)$/, "primeiro potro — temporada $1, $2"],
@@ -820,6 +827,15 @@ export function translate(value) {
 }
 
 const ERROR_MAP = new Map(Object.entries({
+  "an account with a wallet cannot change rooms yet: its tokens would have to follow": "Uma conta com carteira vinculada ainda não pode mudar de sala: os tokens teriam de ir junto.",
+  "that room is archived": "Essa sala não tem mais ninguém.",
+  "The destination room is full.": "Essa sala está cheia.",
+  "A meeting is resolving; wait before transferring.": "Uma reunião está sendo corrida; espere terminar para mudar de sala.",
+  "Withdraw race entries before transferring.": "Retire as inscrições nas corridas antes de mudar de sala.",
+  "Finish the current pregnancy before transferring.": "Há uma égua prenha: espere o potro nascer antes de mudar de sala.",
+  "Close active market commitments before transferring.": "Retire seus lotes e pedidos do mercado antes de mudar de sala.",
+  "Token ownership must be reconciled before this transfer.": "Há tokens pendentes ou emitidos nesta conta: ela ainda não pode mudar de sala.",
+  "Already seated in the destination.": "Você já está nessa sala.",
   "that straw has no sire": "Essa cobertura está sem o registro do garanhão. Atualize a página; se continuar, avise o suporte.",
   "that is not an address: 0x and 40 hex characters": "Isso não é um endereço: 0x seguido de 40 caracteres hexadecimais.",
   "that is not an address": "Isso não é um endereço de carteira.",
@@ -927,6 +943,12 @@ export function translateError(message) {
   if (klass) return `Essa reunião é para cavalos da classe ${klass[1]}.`;
   if (/^that is not a valid address/i.test(message)) return "Endereço de carteira inválido.";
   if (/^the chain relayer is not wired yet/i.test(message)) return "O relayer da rede ainda não está conectado.";
+  const cal = message.match(/^Your room is at season (\d+), meeting (\d+); that room is at season (\d+), meeting (\d+)\./);
+  if (cal) {
+    const [mine, theirs] = [[Number(cal[1]), Number(cal[2])], [Number(cal[3]), Number(cal[4])]];
+    const ahead = mine[0] > theirs[0] || (mine[0] === theirs[0] && mine[1] > theirs[1]);
+    return `Sua sala está na temporada ${mine[0]}, reunião ${mine[1]}; a outra está na temporada ${theirs[0]}, reunião ${theirs[1]}. Um estábulo só muda de sala quando as duas estão no mesmo ponto. ${ahead ? "A sua está à frente: espere a outra chegar aonde você está e tente de novo." : "A outra está à frente: avance a sua até lá e tente de novo."} Nada mudou no seu estábulo.`;
+  }
   // what the rules answer in a sentence the page also knows (too young, not enough…) is said the same way
   return translate(message);
 }

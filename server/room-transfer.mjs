@@ -12,7 +12,7 @@ export function planRoomTransfer({ source, target, userId, now, mintIntents = []
   if (source.id === target.id) return { unchanged: true, roomId: source.id };
   if (target.state.players.includes(userId) || target.state.stables.some((s) => s.player === userId)) refuse('membership', 'Already seated in the destination.');
   if (target.state.players.length >= 12) refuse('full', 'The destination room is full.');
-  if (source.state.season !== target.state.season || (source.state.meeting ?? 1) !== (target.state.meeting ?? 1)) refuse('calendar', 'Join a room on the same season and meeting; your stable has not changed.');
+  if (source.state.season !== target.state.season || (source.state.meeting ?? 1) !== (target.state.meeting ?? 1)) refuse('calendar', `Your room is at season ${source.state.season}, meeting ${source.state.meeting ?? 1}; that room is at season ${target.state.season}, meeting ${target.state.meeting ?? 1}. A stable changes rooms only when both are at the same point. Your stable has not changed.`);
   if (![source, target].every((room) => Number.isFinite(room.closesAt) && room.closesAt > now)) refuse('deadline', 'A meeting is resolving; wait before transferring.');
   if (source.state.clock || target.state.clock || stable.entries?.length) refuse('entries', 'Withdraw race entries before transferring.');
   const owned = new Set(stable.horses);

@@ -3403,6 +3403,9 @@ function viewFor(state, playerId) {
             name: entry.name,
             stable: state.stables.find((s) => s.id === entry.stable)?.name ?? "unknown",
             score: entry.score,
+            // how far behind the winner, in the words the rest of the result uses. The score is the
+            // race's own figure (negative in the causal race) and was being shown as if it were a time.
+            behindLengths: index === 0 ? null : state.lastRace.table?.[index]?.behindLengths ?? inLengths((state.lastRace.result[0]?.score ?? 0) - entry.score),
           })),
         }
       : null,

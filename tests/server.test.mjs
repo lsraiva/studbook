@@ -263,6 +263,18 @@ try {
   const claimable = await api("/api/mints", { token: holderToken });
   ok("...and the intent becomes claimable", claimable.json.mints[0].status === "pending" && claimable.json.pending >= 1,
      `${claimable.json.pending} pending`);
+  // QA round 10, R10-21: a horse that comes to an account that already has a wallet is claimable
+  // too. It used to stay "unclaimed", asking for a wallet that was there.
+  {
+    const lot = (await api("/api/me", { token: holderToken })).json.state.view.listings.find((row) => row.kind === "horse" && !row.mine && row.price <= 600);
+    if (lot) {
+      const had = (await api("/api/mints", { token: holderToken })).json.mints.length;
+      const got = await api("/api/action", { method: "POST", token: holderToken, body: { action: { type: "buyHorse", listingId: lot.id } } });
+      const now = (await api("/api/mints", { token: holderToken })).json.mints;
+      ok("a horse bought after the wallet was bound has its token too", got.status === 200 && now.length === had + 1, `${had} → ${now.length} ${got.json.error ?? ""}`);
+      ok("...claimable at once, with the account's address, never unclaimed", now.every((m) => m.status !== "unclaimed" && m.address), JSON.stringify(now.map((m) => m.status)));
+    } else ok("the room has a horse to buy", false);
+  }
 
   const minterInfo = await api("/api/minter");
   ok("a simulated minter is published", minterInfo.json.mode === "simulated" && /^0x[0-9a-f]{40}$/.test(minterInfo.json.address ?? ""),

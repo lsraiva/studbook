@@ -36,6 +36,7 @@ test('copies a covering sire without creating ownership',()=>{
 test('same room is a no-op, even at capacity',()=>{const f=fixture();f.source.state.players.push(...Array.from({length:11},(_,i)=>`p${i}`));f.target=f.source;assert.deepEqual(planRoomTransfer(f),{unchanged:true,roomId:'source'});});
 test('rejects full destination',()=>refused('full',f=>{f.target.state.players=Array.from({length:12},(_,i)=>`p${i}`);}));
 test('rejects mismatched season or meeting without changing either room',()=>{refused('calendar',f=>f.target.state.season++);refused('calendar',f=>f.target.state.meeting++);});
+test('the refusal says where each room is, so the player knows what to wait for',()=>{const f=fixture();f.source.state.season=3;f.source.state.meeting=2;f.target.state.season=2;f.target.state.meeting=1;try{planRoomTransfer(f);assert.fail('accepted');}catch(e){assert.equal(e.code,'calendar');assert.match(e.message,/^Your room is at season 3, meeting 2; that room is at season 2, meeting 1\./);assert.match(e.message,/Your stable has not changed\.$/);}});
 test('rejects an elapsed deadline',()=>refused('deadline',f=>f.now=5000));
 test('preserves race entries by refusing an unsafe move',()=>refused('entries',f=>f.source.state.stables[0].entries=[f.source.state.stables[0].horses[0]]));
 test('preserves pregnancies by refusing an unsafe move',()=>refused('pregnancy',f=>f.source.state.foaling=[{stableId:'st1',mareId:f.source.state.stables[0].horses[0]}]));

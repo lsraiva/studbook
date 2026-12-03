@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.83.0";
-import { paintCoat } from "./coat-portrait.js?v=0.83.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.83.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.83.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.84.0";
+import { paintCoat } from "./coat-portrait.js?v=0.84.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.84.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.84.0";
 
 import {
   applyAction,
@@ -1245,7 +1245,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.83.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.84.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -1560,10 +1560,43 @@ function renderPlayers(v) {
   note.className = "hint";
   note.textContent = local
     ? "This build is one file with no server, so it is single-player by nature. The hosted build seats up to four stables in the same room."
-    : `Room “${room}”. Anyone opening the link below joins this table.`;
-  list.append(note);
+    : v.cloud && v.room
+      ? ""
+      : `Room “${room}”. Anyone opening the link below joins this table.`;
+  if (note.textContent) list.append(note);
 
-  if (!local) {
+  if (v.cloud && v.room) {
+    // Online a table is a room with a code. The old block offered a link to a room called "main",
+    // which is the offline build's and opens nothing here.
+    const box = document.createElement("div");
+    box.dataset.noI18n = "";
+    box.id = "table-online";
+    const where = `temporada ${nf(v.room.season ?? v.season)}, reunião ${nf(v.room.meeting ?? 1)}`;
+    box.innerHTML =
+      `<p class="hint">Sua sala é a <b id="table-code">${esc(v.room.code)}</b>, na ${esc(where)}. Para alguém sentar à sua mesa, passe esse código: a pessoa digita abaixo, na tela dela.</p>` +
+      `<p class="hint">Um estábulo só muda de sala quando as duas estão na mesma temporada e reunião, sem inscrição, prenhez ou lote à venda em aberto. Cada sala anda no próprio relógio, então na prática isso pede combinar o momento com a outra pessoa.</p>` +
+      `<div class="row"><input type="text" id="table-join-code" maxlength="6" placeholder="código da outra sala" aria-label="Código da outra sala" autocomplete="off"><button class="tiny" type="button" id="table-join">Entrar nessa sala</button><button class="tiny" type="button" id="table-copy">Copiar meu código</button></div>` +
+      `<p class="hint" id="table-join-note" role="status" ${tableJoinNote ? "" : "hidden"}>${esc(tableJoinNote)}</p>`;
+    list.append(box);
+    box.querySelector("#table-copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(v.room.code); toast("código copiado"); } catch { toast(`o código é ${v.room.code}`, true); }
+    });
+    box.querySelector("#table-join").addEventListener("click", async () => {
+      const code = String(box.querySelector("#table-join-code").value ?? "").trim().toUpperCase();
+      if (!code) return;
+      try {
+        await socket.joinRoom(code);
+        tableJoinNote = "";
+        toast("você mudou de sala");
+      } catch (error) {
+        // the answer stays on the page: a toast that leaves in a few seconds told nobody what to do
+        tableJoinNote = translateMessage(error?.message ?? String(error));
+        const out = box.querySelector("#table-join-note");
+        out.textContent = tableJoinNote;
+        out.hidden = false;
+      }
+    });
+  } else if (!local) {
     const link = document.createElement("input");
     link.readOnly = true;
     link.value = `${location.origin}${location.pathname}?room=${encodeURIComponent(room)}`;
@@ -1612,6 +1645,7 @@ function renderPlayers(v) {
   list.append(nameRow);
 }
 
+let tableJoinNote = ""; // why the last try to join a room was refused, kept on the page
 /** The room sets the deadline; the screen only reads it, once a second, while it is open. */
 function tickClock() {
   const node = el("clock-count");
@@ -2703,7 +2737,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.83.0");
+      module ??= await import("./registry-card.js?v=0.84.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2767,7 +2801,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.83.0");
+  recapModule ??= import("./recap.js?v=0.84.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3869,7 +3903,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.83.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.84.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -4102,7 +4136,7 @@ function renderNextStep(v) {
         try {
           await socket.joinRoom(code);
         } catch (error) {
-          toast(error.message, true);
+          toast(translateMessage(error?.message ?? String(error)), true);
         }
       });
       row.append(input, join);
@@ -4686,14 +4720,14 @@ function draw() {
         row.place === 1 ? "won" : row.place === 2 ? "2nd" : row.place === 3 ? "3rd" : `${nf(row.place)}th`;
       own.textContent =
         `${placing} · ${row.name} — ` +
-        (row.place === 1 ? `took ${nf(row.prize)} ₲` : `beaten ${nf(row.behind, 2)}, won ${nf(row.prize)} ₲`) +
+        (row.place === 1 ? `took ${nf(row.prize)} ₲` : `beaten ${row.behindLengths ?? "—"}, won ${nf(row.prize)} ₲`) +
         (row.tactic ? ` · ran ${row.tactic}` : "");
       meeting.append(own);
     }
     for (const placed of v.meeting.places) {
       const row = document.createElement("div");
       row.className = "kv";
-      row.innerHTML = `<span>${placed.place}. ${esc(placed.name)} <span class="hint">(${esc(placed.stable)})</span></span><b>${esc(placed.behindLengths ?? nf(placed.score, 2))}</b>`;
+      row.innerHTML = `<span>${placed.place}. ${esc(placed.name)} <span class="hint">(${esc(placed.stable)})</span></span><b>${esc(placed.place === 1 ? "winner" : placed.behindLengths ? `${placed.behindLengths} behind` : "—")}</b>`;
       meeting.append(row);
     }
     for (const entry of v.log.filter((row) => row.kind === "race" && row.season === v.meeting.season).slice(0, 4)) {
