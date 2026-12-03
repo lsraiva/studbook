@@ -1,6 +1,6 @@
 # Release 0.85.0 — the race's result free of the reins, the traits named, and a phone that is easier to use
 
-State: **not deployed** (branch `feat/qa11-race-mobile-20261203`).
+State: **deployed** 2026-12-03 to the app `studbook` (gru), revision `ea27cef` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261203T193058Z` (SHA256 `e89fad16…4731`, matched on the machine), restore tested: 36 accounts, 1,199 horses, 0 problems; the 0.85 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. The first build of the image was cancelled on Fly's side and the deploy was run again. After it the page serves the phone's bar and sheet; the world's audit is true. The new screens were not played on production after the deploy.
 
 From QA round 11 (made on 0.80.0) and two requests of the owner. Page only: no rule changes, the server's rules are untouched.
 
@@ -26,6 +26,8 @@ From QA round 11 (made on 0.80.0) and two requests of the owner. Page only: no r
 - The page leaves room for the bar, so its last block is not under it.
 
 On a wide screen nothing changes: every tab is on the strip and there is no "Mais".
+
+For a signed-in player the e-mail and the way out are in the sheet behind "Mais" on a phone. The first cut kept them in the one-line header, which pushed the page to 507 px on a 390 px screen; CI caught it before the merge.
 
 ## Not in this release
 
