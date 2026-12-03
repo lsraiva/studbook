@@ -224,5 +224,19 @@ ok("fuzz of 800 actions, no crash", crashes === 0, `season ${f.season}`);
   ok("a covering that misses says in which season", (() => { let m = E.setup(["t"], 11); for (let k = 0; k < 40; k += 1) { const s2 = E.stableOf(m, "t"); const mm = s2.horses.map((id) => E.horseById(m, id)).find((h) => h.sex === "F"); mm.foals = 0; m.foaling = []; s2.straws.push({ id: `sm${k}`, sire: m.horses.find((h) => h.sex === "M").id, vintage: 1 }); m = E.applyAction(m, "t", { type: "breed", mareId: mm.id, strawId: `sm${k}`, care: "plain" }); if (m.lastFoal.event === "miss") return m.lastFoal.season === m.season; } return true; })());
 }
 
+/* ---------- QA round 10, R10-11: the result says how far behind, never the race's raw figure ---------- */
+{
+  for (const engine of ["legacy", "causal"]) {
+    let g = E.setup(["t"], 21);
+    E.setRaceEngine(g, engine);
+    const st = E.stableOf(g, "t");
+    g = E.applyAction(g, "t", { type: "enter", horseIds: st.horses.slice(0, 1) });
+    let turns = 0;
+    while (!g.lastRace && turns < 6) { g = E.runRound(g); turns += 1; }
+    const places = E.viewFor(g, "t").meeting?.places ?? [];
+    ok(`${engine}: the placed horses are told by their distance to the winner`, places.length >= 2 && places[0].behindLengths === null && places.slice(1).every((p) => typeof p.behindLengths === "string" && /nose|neck|length/.test(p.behindLengths)), JSON.stringify(places.map((p) => [p.score, p.behindLengths])));
+  }
+}
+
 console.log(bad ? `\n${bad} failing` : "\nall green");
 process.exit(bad ? 1 : 0);

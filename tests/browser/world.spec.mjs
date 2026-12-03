@@ -149,6 +149,17 @@ test.describe('online, with the world switched on', () => {
     await expect(studs.locator('.world-supply')).toContainText('dos quais');
     if (shots) await page.screenshot({ path: `${shots}/ledger.png`, fullPage: true });
     if (shots) { await to('haras'); await page.screenshot({ path: `${shots}/haras.png`, fullPage: true }); await to('league'); await page.screenshot({ path: `${shots}/league.png`, fullPage: true }); await to('ledger'); }
+    // the table online: the room's code, not a link to a room called "main" (QA round 10, R10-23 and R10-24)
+    const table = page.locator('#table-online');
+    await expect(table.locator('#table-code')).toHaveText(/^[A-Z0-9]{6}$/);
+    await expect(table).toContainText('temporada 1, reunião 1');
+    expect(await page.locator('#players').innerHTML()).not.toContain('room=main');
+    await table.locator('#table-join-code').fill('ZZZZZZ');
+    await table.locator('#table-join').click();
+    // the refusal stays on the page, in Portuguese, instead of a toast that leaves
+    await expect(table.locator('#table-join-note')).toHaveText('Não há sala com esse código.');
+    await page.waitForTimeout(4500);
+    await expect(table.locator('#table-join-note')).toBeVisible();
     // what was the everyday game's and sat in the ledger is where it belongs
     await expect(page.locator('#standings')).toBeHidden();
     await to('ranking');

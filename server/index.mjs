@@ -522,7 +522,10 @@ function issueMints(room) {
         sireId: horse.sire ?? 0,
         damId: horse.dam ?? 0,
         tokenId: null,
-        status: "unclaimed",
+        // "unclaimed" means the account has no wallet. With one, a horse that came later (a foal, a
+        // purchase) is as claimable as those that were there when the wallet was bound: before 0.84
+        // it stayed "unclaimed" for ever, asking for a wallet that was already there.
+        status: isAddress(address) ? "pending" : "unclaimed",
       };
       // what was already done with this horse's token before the last restart
       const kept = keptMints.get(nullifier);
@@ -1437,6 +1440,9 @@ const server = createServer(async (req, res) => {
 
     if (path === "/api/mints" && req.method === "GET") {
       const user = requireUser(req);
+      // a horse bought since the room last turned has its intent when the list is asked for, not a meeting later
+      const home = roomOf(user.id);
+      if (home) issueMints(home);
       const mine = [...mints.values()].filter((intent) => intent.owner === user.id);
       return send(res, 200, {
         mints: mine,
@@ -1693,7 +1699,7 @@ const server = createServer(async (req, res) => {
       if (current.id === target.id) return send(res, 200, { state: frame(target, user.id) });
       rateLimit(user.id);
       if (!humanSeats(target)) throw httpError(409, "that room is archived", "archived");
-      if (user.wallet) throw httpError(409, "wallet-bound transfers require token reconciliation", "mint");
+      if (user.wallet) throw httpError(409, "an account with a wallet cannot change rooms yet: its tokens would have to follow", "mint");
       roomLocks.add(current.id); roomLocks.add(target.id);
       try {
         let plan;

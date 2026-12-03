@@ -438,7 +438,7 @@ const VALUE = { C: 4, B: 5.5, A: 7 };
     ok("server: the token still adds up, and racing minted nothing", metrics.audit === true && metrics.minted === 3 * World.FAUCET, JSON.stringify(metrics));
     const book = (await api("/api/metrics")).json.league;
     ok("server: the operator reads the League's day: the meeting run, its start, the player's fee and prize", book.today.meetings.run >= 1 && book.today.starts.run >= 1 && book.today.starts.runRate === 1 && book.today.players.active >= 1 && book.last7.fees >= League.ENTRY_FEE && book.now.registered >= 1 && typeof book.allTime.resultMean === "number", JSON.stringify(book.today));
-    ok("server: ...and nobody's account is in it", !JSON.stringify(book).includes("@") && !JSON.stringify(book).includes(ana.id ?? " "));
+    ok("server: ...and nobody's account is in it", !JSON.stringify(book).includes("@") && (!ana.id || !JSON.stringify(book).includes(ana.id)));
     const disk = JSON.parse(await readFile(join(dataDir, "world.json"), "utf8"));
     ok("server: nothing is left held in stakes without a meeting to answer for it", (disk.balances.stakes ?? 0) === disk.league.meetings.filter((m) => m.state === "open" || m.state === "posted").reduce((n, m) => n + m.entries.reduce((k, e) => k + e.paid, 0), 0));
   } catch (error) {
