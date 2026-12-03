@@ -1,6 +1,6 @@
 # Release 0.87.0 — the small items of QA round 10 that were still open
 
-State: **not deployed** (branch `fix/qa10-leftovers-20261203`).
+State: **deployed** 2026-12-03 to the app `studbook` (gru), revision `95e996e` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261203T234450Z` (SHA256 `39190546…7ad0`, matched on the machine), restore tested: 37 accounts, 1,229 horses, 0 problems; the 0.87 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. CI failed once on two tests that were not defects of the game (a market-search test that forgot the search also matches the seller, and an older five-meeting test over its time limit); both were corrected before the merge. The world's audit is true. The changes were not played on production after the deploy.
 
 Round 10 listed 43 items. The serious ones went out in 0.81 and 0.84. This release goes through the rest and fixes the twelve that were still true and needed no decision. Page only, except for texts.
 
