@@ -33,7 +33,8 @@ test('the stallion catalogue is searched, filtered by bloodline and by what the 
   await bar.locator('input[type="search"]').fill(word.slice(0, 4));
   await page.waitForTimeout(600);
   await expect(bar.locator('input[type="search"]')).toHaveValue(word.slice(0, 4));
-  for (const name of await cards.locator('.mlot-name, .name').allInnerTexts()) expect(name.toLowerCase()).toContain(word.slice(0, 4).toLowerCase());
+  // (the search looks at the horse's name and at the seller's, so a card may match by either)
+  for (const text of await cards.evaluateAll((nodes) => nodes.map((n) => n.textContent.toLowerCase()))) expect(text).toContain(word.slice(0, 4).toLowerCase());
   // a search that finds nothing says so, and "limpar" brings everything back
   await bar.locator('input[type="search"]').fill('zzzzqq');
   await expect(page.locator('#listings .empty-state')).toContainText('Nenhum lote com esses filtros');
