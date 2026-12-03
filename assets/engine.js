@@ -3446,7 +3446,11 @@ function viewFor(state, playerId) {
     bankChoices: TEST_TOOLS ? BANK_CHOICES : [START_BANK],
     seasonReport: (stable && stable.seasonReport) || null,
     firsts: (stable && stable.firsts) || null,
-    paddock: paddockOf(state),
+    // a player's own runners carry their six traits to the paddock; a rival's stay his own
+    paddock: paddockOf(state).map((row) => {
+      const own = stable && horseById(state, row.horseId)?.owner === stable.id;
+      return own ? { ...row, traits: traitsOf(horseById(state, row.horseId).genome) } : row;
+    }),
     // inherited looks, by horse id: what shows, never the genes
     looks: looksOf(state),
     // the meeting is at the post (its race is being run live); the seed never leaves the state

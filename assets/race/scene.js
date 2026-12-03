@@ -140,6 +140,7 @@ export class RaceScene {
     }
     this.resultBox = el("div", "rs-result");
     this.resultBox.hidden = true;
+    this.stage.classList.remove("finished");
     this.stage.append(this.canvas, top, this.board, this.call, controls, this.resultBox);
     if (this.ride) this.buildRide();
     this.host.append(this.stage);
@@ -389,6 +390,7 @@ export class RaceScene {
   /** The official race: every frame asks the room's clock where the race is. */
   playOfficial() {
     this.resultBox.hidden = true;
+    this.stage.classList.remove("finished");
     this.call.hidden = false;
     this.cam = null;
     this.playing = true;
@@ -426,6 +428,7 @@ export class RaceScene {
     if (this.reduced) return this.finish();
     if (this.t >= this.raceEnd + 2) this.t = 0;
     this.resultBox.hidden = true;
+    this.stage.classList.remove("finished");
     this.call.hidden = false;
     this.saidStraight = false;
     this.said200 = false;
@@ -793,6 +796,9 @@ export class RaceScene {
     } else box.append(el("p", "rs-note", "Exibição: simulada pelo motor causal, não altera resultados, saldo nem histórico."));
     box.hidden = false;
     this.call.hidden = true;
+    // the race is over: the reins leave the screen and the side buttons go under the result, so
+    // nothing sits on it or on the button that closes it (on a phone the reins covered that button)
+    this.stage.classList.add("finished");
   }
 }
 

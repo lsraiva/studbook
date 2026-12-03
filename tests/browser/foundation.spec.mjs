@@ -29,7 +29,10 @@ for(const width of [360,390,430,1440]) {
     await page.setViewportSize({width,height:900});
     await boot(page);
     for(const screen of screens) {
-      await page.locator(`.tab[data-screen="${screen}"]`).click();
+      // on a phone four screens are on the bar and the others behind "Mais" (0.85)
+      const tab=page.locator(`.tab[data-screen="${screen}"]`);
+      if(await tab.isVisible()) await tab.click();
+      else { await page.locator('#tab-more').click(); await page.locator(`#more-sheet [data-go="${screen}"]`).click(); }
       await expect(page.locator('body')).toHaveAttribute('data-screen',screen);
       await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth-document.documentElement.clientWidth),{message:`page overflow on ${screen} at ${width}px`}).toBeLessThanOrEqual(1);
     }
