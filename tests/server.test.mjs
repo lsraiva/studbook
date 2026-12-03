@@ -370,6 +370,27 @@ try {
   const deadSession = await api("/api/me", { token: fresh.json.token });
   ok("and every old session died with it", deadSession.status === 401);
 
+  /* ---------- changing the password while signed in (0.86) ---------- */
+  {
+    const acct = await api("/api/register", { method: "POST", body: { email: "senha@studbook.test", password: "correct horse battery" } });
+    const other = await api("/api/login", { method: "POST", body: { email: "senha@studbook.test", password: "correct horse battery" } });
+    const t1 = acct.json.token, t2 = other.json.token;
+    ok("nobody changes a password without being signed in", (await api("/api/password", { method: "POST", body: { current: "correct horse battery", next: "another battery 9" } })).status === 401);
+    const wrong = await api("/api/password", { method: "POST", token: t1, body: { current: "not the password", next: "another battery 9" } });
+    ok("the current password is asked for, and a wrong one is refused", wrong.status === 401 && wrong.json.error === "the current password is wrong", JSON.stringify(wrong.json));
+    ok("a short new password is refused", (await api("/api/password", { method: "POST", token: t1, body: { current: "correct horse battery", next: "short" } })).status === 400);
+    ok("the same password again is refused", (await api("/api/password", { method: "POST", token: t1, body: { current: "correct horse battery", next: "correct horse battery" } })).json.code === "same");
+    ok("...and nothing changed so far", (await api("/api/login", { method: "POST", body: { email: "senha@studbook.test", password: "correct horse battery" } })).status === 200);
+    const changed = await api("/api/password", { method: "POST", token: t1, body: { current: "correct horse battery", next: "another battery 9" } });
+    ok("the password is changed", changed.status === 200 && changed.json.ok === true, JSON.stringify(changed.json));
+    ok("...the other sessions of the account end", changed.json.sessionsEnded >= 1 && (await api("/api/me", { token: t2 })).status === 401);
+    ok("...and the one that changed it stays open", (await api("/api/me", { token: t1 })).status === 200);
+    ok("...the old password no longer signs in", (await api("/api/login", { method: "POST", body: { email: "senha@studbook.test", password: "correct horse battery" } })).status === 401);
+    ok("...and the new one does", (await api("/api/login", { method: "POST", body: { email: "senha@studbook.test", password: "another battery 9" } })).status === 200);
+    const onDisk = JSON.parse(await readFile(join(dataDir, "users.json"), "utf8"));
+    ok("...and no password is ever written down", !JSON.stringify(onDisk).includes("another battery 9") && !JSON.stringify(onDisk).includes("correct horse battery"));
+  }
+
   /* ---------- one market, two rooms ---------- */
   const seller = await api("/api/register", { method: "POST", body: { email: "seller@studbook.test", password: "correct horse battery" } });
   const buyer = await api("/api/register", { method: "POST", body: { email: "buyer@studbook.test", password: "correct horse battery" } });

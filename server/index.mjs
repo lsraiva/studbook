@@ -1362,6 +1362,33 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { token, user: { id: user.id, email: user.email } });
     }
 
+    // Change the password while signed in: the current one is asked for, and every other session
+    // of the account ends. (Changing the e-mail waits for real mail: it needs a code sent to the new address.)
+    if (path === "/api/password" && req.method === "POST") {
+      spendAuthBudget(req);
+      const user = requireUser(req);
+      const body = await readBody(req);
+      const current = String(body.current ?? "");
+      const next = String(body.next ?? "");
+      const failKey = `password:${user.id}`;
+      const wait = loginFailures.retryAfter(failKey);
+      if (wait) throw Object.assign(httpError(429, "too many wrong passwords: wait a few minutes", "locked"), { retryAfter: wait });
+      if (!checkPassword(user, current)) { loginFailures.hit(failKey); throw httpError(401, "the current password is wrong", "credentials"); }
+      if (next.length < 8) throw httpError(400, "a password is at least 8 characters", "password");
+      if (next === current) throw httpError(400, "the new password is the same as the current one", "same");
+      loginFailures.clear(failKey);
+      user.salt = randomBytes(16).toString("hex");
+      user.hash = hashPassword(next, user.salt);
+      await persistUsers();
+      const mine = bearer(req);
+      let ended = 0;
+      for (const [token, session] of sessions) {
+        if (session.userId === user.id && token !== mine) { sessions.delete(token); ended += 1; }
+      }
+      persistSessions();
+      return send(res, 200, { ok: true, sessionsEnded: ended });
+    }
+
     if (path === "/api/me" && req.method === "GET") {
       const user = requireUser(req);
       const room = roomOf(user.id);

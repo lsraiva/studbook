@@ -21,7 +21,7 @@
       rel="icon"
       href="https://d2ol7oe51mr4n9.cloudfront.net/user_3KJqLgRqaLH0OEDu9sNQJTnuyFg/bafbfd17-806f-4a4e-a502-eebf4d6c294c.png"
     />
-    <link rel="stylesheet" href="assets/styles.css?v=0.85.0" />
+    <link rel="stylesheet" href="assets/styles.css?v=0.86.0" />
   
   </head>
   <body>
@@ -258,6 +258,7 @@
             price several times the ordinary market. That is where a stable with money buys
             blood that actually moves its herd.
           </p>
+          <div class="market-filter" id="filter-studs" data-no-i18n></div>
           <div class="cards" id="listings"></div>
         </section>
 
@@ -267,6 +268,7 @@
             Whole horses for sale, consigned by other stables. A lot ages in the ring, so a
             price that sits unsold drops to clearance. Consign your own from the Yard.
           </p>
+          <div class="market-filter" id="filter-horses" data-no-i18n></div>
           <div class="cards" id="horse-lots"></div>
         </section>
 
@@ -365,6 +367,7 @@
             This save lives in your browser, and in the room on the hosted build. Starting
             over reseeds the game from season one with the standard bank.
           </p>
+          <div id="account-online" data-no-i18n hidden></div>
           <div class="cards" id="account"></div>
         </section>
 
@@ -422,6 +425,26 @@
         <dd>Put a horse into the auction. It leaves your racing string while it is in the ring, and returns if you withdraw it.</dd>
         <dt>Rake</dt>
         <dd>The house's 5% on any sale between stables.</dd>
+        <dt data-no-i18n>Liga Oficial</dt>
+        <dd data-no-i18n>O andar de cima do jogo, só online. Corridas com hora marcada, por classe, montadas ao vivo, entre cavalos registrados de todos os jogadores. Tem tela própria (Liga).</dd>
+        <dt data-no-i18n>$STUD</dt>
+        <dd data-no-i18n>A moeda da Liga Oficial: paga registro, baia, inscrição e serviços, e é nela que saem os prêmios. Hoje é um token de teste: não tem valor, não pode ser sacado nem vendido. Guinéus não viram $STUD.</dd>
+        <dt data-no-i18n>Registro</dt>
+        <dd data-no-i18n>O que leva um cavalo do seu estábulo para a Liga. Custa uma taxa em $STUD, que é queimada, e a primeira semana de baia. O registro é do cavalo e não se perde.</dd>
+        <dt data-no-i18n>Haras e baia</dt>
+        <dd data-no-i18n>Todo cavalo da Liga fica alojado numa baia de haras, paga por semana. Sem baia paga ele não corre na Liga. Quem é dono de um haras define o aluguel e os serviços e recebe 70% de cada pagamento.</dd>
+        <dt data-no-i18n>Classe</dt>
+        <dd data-no-i18n>C, B ou A, pelo valor do cavalo. Cada reunião da Liga é de uma classe, para que cavalo mediano também tenha corrida que pode ganhar.</dd>
+        <dt data-no-i18n>Carreira na Liga</dt>
+        <dd data-no-i18n>O cavalo registrado, com baia paga, sai do tempo do seu estábulo: não envelhece com as temporadas nem custa manutenção em guinéus. A idade dele na Liga sobe um ano a cada seis largadas, até o limite da carreira.</dd>
+        <dt data-no-i18n>Arrendamento</dt>
+        <dd data-no-i18n>O dono cede um cavalo registrado por sete dias; quem arrenda inscreve e monta. A inscrição e o prêmio são divididos na proporção combinada.</dd>
+        <dt data-no-i18n>Certificado</dt>
+        <dd data-no-i18n>O haras onde o cavalo está assina a nota, a classe e as três melhores pistas dele naquela data. Fica no registro e aparece para quem for arrendar. Não muda nada no cavalo.</dd>
+        <dt data-no-i18n>Prêmio do mês</dt>
+        <dd data-no-i18n>Quando o mês vira, todos os haras que pontuaram na Liga dividem um prêmio em $STUD, na proporção dos pontos. O prêmio devolve, no máximo, o que foi queimado no mês.</dd>
+        <dt data-no-i18n>Atributos</dt>
+        <dd data-no-i18n>Seis números de 0 a 12: velocidade, resistência, arranque, recuperação, temperamento e solidez. Velocista tem velocidade e arranque bem acima de resistência e recuperação; fundista, o contrário.</dd>
       </dl>
     </details>
 
@@ -436,7 +459,7 @@
       <div class="card" id="horseview-card"></div>
     </div>
     <div id="toasts" aria-live="polite"></div>
-    <script type="module" src="assets/i18n.js?v=0.85.0"></script>
-    <script type="module" src="assets/ui.js?v=0.85.0"></script>
+    <script type="module" src="assets/i18n.js?v=0.86.0"></script>
+    <script type="module" src="assets/ui.js?v=0.86.0"></script>
   </body>
 </html>
