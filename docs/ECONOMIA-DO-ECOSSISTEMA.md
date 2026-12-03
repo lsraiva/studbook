@@ -4,7 +4,7 @@
 
 **Como ler.** Cada regra traz uma etiqueta do seu estado:
 
-- **[no ar]** está em produção hoje, em https://studbook-luann.fly.dev, com **token de teste, sem valor**;
+- **[no ar]** está em produção hoje, em https://studbook.fly.dev, com **token de teste, sem valor**;
 - **[contrato escrito]** existe como contrato testado, não publicado em rede nenhuma;
 - **[decidido]** o dono decidiu, falta construir;
 - **[proposto]** saiu do estudo de economia e **ainda não foi decidido**.
