@@ -1,6 +1,6 @@
 # Release 0.83.0 — the League's panel for the operator
 
-State: **not deployed** (branch `feat/league-metrics-20261203`).
+State: **deployed** 2026-12-03 to the app `studbook` (gru), revision `3ac19de` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261203T171447Z` (SHA256 `1bf7ff88…66fd`, matched on the machine), restore tested: 36 accounts, 1,184 horses, 0 problems; the 0.83 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. After the deploy the panel answers on the machine: the day book is empty, as expected on its first day, and the all-time line reads 10 accounts that moved $STUD. The world's audit is true.
 
 The last piece of phase 1 that measures the others. Until now the League kept its last 24 meetings and nothing else: whether it worked could not be told. Nothing a player sees changes.
 
