@@ -2201,3 +2201,69 @@ button.armed, button.tiny.armed, button.brass.armed { background: var(--note-bg)
 #statement-stud h3 { margin-top: var(--space-5); }
 #statement-stud td { text-align: right; font-variant-numeric: tabular-nums; }
 #statement-stud tr.in td { color: var(--green); } #statement-stud tr.out td { color: var(--red); }
+
+/* ---- 0.85: the race over, the reins leave; nothing sits on the result or its button ---- */
+.rs-stage.finished .rs-ride { display: none; }
+/* the side buttons (close, sound) go back to the foot of the screen, under the result, in a row */
+.rs-stage.finished.riding .rs-controls { top: auto; bottom: calc(0.8rem + env(safe-area-inset-bottom)); left: 0.8rem; right: 0.8rem; flex-direction: row; justify-content: center; align-items: center; }
+.rs-stage.finished .rs-result { max-height: calc(100% - 10rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+.rs-result .rs-done { position: sticky; bottom: 0; width: 100%; min-height: 48px; margin-top: 0.6rem; }
+/* centred by its margins: the card's entrance animation ends with no transform, which left a card
+   centred by translate half its width to the right, cut off by the edge of a phone */
+.rs-result { left: 0; right: 0; margin-left: auto; margin-right: auto; width: min(30rem, calc(100% - 1rem)); }
+@media (max-width: 640px) { .rs-stage.finished .rs-board { display: none; } .rs-stage.finished .rs-result { top: calc(4.6rem + env(safe-area-inset-top)); max-height: calc(100% - 9rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); } }
+
+/* ---- 0.85: the six traits, each with its name and its number ---- */
+.traits.labelled { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3rem 0.6rem; min-width: 0; }
+.trait-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 0.3rem; min-width: 0; }
+.trait-item .trait { grid-column: 1 / -1; }
+.trait-name { font-size: 0.66rem; letter-spacing: 0.02em; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trait-num { font-size: 0.72rem; font-variant-numeric: tabular-nums; color: var(--cream); }
+.horse-brief { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.7rem; background: var(--panel2); text-align: left; }
+.horse-brief-head { margin: 0 0 0.45rem; }
+.wait-horses { display: grid; gap: 0.5rem; margin: 0.8rem 0; width: min(26rem, 100%); }
+.world-tag.type-velocista, .world-tag.type-fundista, .world-tag.type-equilibrado { border-color: var(--brass-deep); color: var(--brass); }
+.runner-traits { grid-column: 1 / -1; font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.runner-traits b { color: var(--brass); font-weight: 600; }
+.league-traits { margin: 0.2rem 0 0; font-size: 0.76rem; color: var(--muted); font-variant-numeric: tabular-nums; flex-basis: 100%; }
+.league-traits b { color: var(--cream); }
+
+/* ---- 0.85: the phone. Screens at the foot of the page, the header on one line ---- */
+.tabmore, #more-sheet { display: none; }
+@media (max-width: 640px) {
+  #tabs {
+    position: fixed !important; left: 0; right: 0; bottom: 0; top: auto; z-index: 30;
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0;
+    margin: 0; padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom)); width: 100%; max-width: 100%;
+    overflow: visible; border-top: 1px solid var(--hairline); border-bottom: 0;
+    background: color-mix(in srgb, var(--ink-0) 94%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  }
+  #tabs .tab { display: none; }
+  #tabs .tab.phone-main, #tabs .tabmore {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem;
+    min-height: 52px; padding: 0.2rem 0.1rem; margin: 0; border: 0; border-radius: 10px; background: transparent;
+    font-size: 0.7rem; line-height: 1.15; color: var(--muted); text-align: center; white-space: normal;
+  }
+  #tabs .tab.phone-main[hidden] { display: none; }
+  #tabs .tab.phone-main[aria-current="true"], #tabs .tabmore.current, #tabs .tabmore[aria-expanded="true"] { color: var(--brass); background: var(--select); font-weight: 600; }
+  #tabs .tab .badge { font-size: 0.62rem; min-width: 1.15rem; padding: 0 0.25rem; }
+  #tabs .tab-indicator { display: none; }
+  #more-sheet:not([hidden]) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem;
+    position: fixed; left: 0.5rem; right: 0.5rem; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 31;
+    padding: 0.6rem; border: 1px solid var(--line); border-radius: 14px; background: var(--ink-2); box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.5);
+  }
+  .more-item { min-height: 48px; border: 1px solid var(--line); border-radius: 10px; background: var(--ink-3); color: var(--cream); font-size: 0.92rem; }
+  .more-item[aria-current="true"] { border-color: var(--brass); color: var(--brass); }
+  .more-item.more-sound { grid-column: 1 / -1; background: transparent; color: var(--muted); font-size: 0.82rem; }
+  /* room for the bar, so the last thing on a page is not under it */
+  body { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  #toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
+  /* the header: the name, the balance and whether the game is online. The rest is on the screens */
+  .bar { flex-wrap: nowrap; gap: 0.4rem; }
+  .bar .pill:has(#season), .bar #condition-pill, .bar #sound { display: none; }
+  .bar .brand { font-size: 1.05rem; }
+  /* the next step, on the screens that are not the stable: one line and its button */
+  body:not([data-screen="yard"]) #nextstep .luck, body:not([data-screen="yard"]) #nextstep .roomline { display: none; }
+  .traits.labelled { gap: 0.25rem 0.45rem; }
+}

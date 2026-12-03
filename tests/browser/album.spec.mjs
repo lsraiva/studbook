@@ -78,7 +78,9 @@ test('a breeding yard fills its album and its achievements', async ({ page }) =>
 test('a new yard starts with one place filled, and the album fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/index.html');
-  await page.locator('.tab[data-screen="ranking"]').click();
+  // on a phone the ranking is behind "Mais"
+  await page.locator('#tab-more').click();
+  await page.locator('#more-sheet [data-go="ranking"]').click();
   await expect(page.locator('#album .album-slot.have')).toHaveCount(1);
   await expect(page.locator('#album-count')).toHaveText('1');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);

@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.84.0";
-import { paintCoat } from "./coat-portrait.js?v=0.84.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.84.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.84.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.85.0";
+import { paintCoat } from "./coat-portrait.js?v=0.85.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.85.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.85.0";
 
 import {
   applyAction,
@@ -468,6 +468,7 @@ function showScreen(name) {
   for (const button of document.querySelectorAll(".tab")) {
     button.setAttribute("aria-current", String(button.dataset.screen === screen));
   }
+  el("tab-more")?.classList.toggle("current", !["yard", "racing", "breeding", "studs"].includes(screen));
   tabIndicator(el("tabs"));
   ambienceScene();
 }
@@ -756,13 +757,37 @@ function onState(msg) {
   watchRoom();
 }
 
+const TRAIT_PT = { speed: "Velocidade", stamina: "Resistência", accel: "Arranque", recovery: "Recuperação", temperament: "Temperamento", soundness: "Solidez" };
+const TRAIT_SHORT = { speed: "Vel", stamina: "Res", accel: "Arr", recovery: "Rec", temperament: "Tem", soundness: "Sol" };
+/** A horse in a word, from its own figures: where its speed and kick stand against its stamina and recovery. */
+function horseType(traits) {
+  if (!traits) return null;
+  const quick = (traits.speed + traits.accel) / 2;
+  const long = (traits.stamina + traits.recovery) / 2;
+  if (quick - long >= 0.8) return "velocista";
+  if (long - quick >= 0.8) return "fundista";
+  return "equilibrado";
+}
+const TYPE_NOTE = { velocista: "rende mais em provas curtas e na arrancada", fundista: "rende mais em provas longas e guarda fôlego", equilibrado: "sem ponto forte nem fraco de distância" };
+/** The six figures on one line, for places with no room for bars. */
+const traitLine = (traits) => (traits ? Object.keys(TRAIT_SHORT).map((key) => `${TRAIT_SHORT[key]} ${nf(traits[key], 1)}`).join(" · ") : "");
+/** The six bars, each with its name and its number: a bar alone told nobody which trait it was. */
 function traitBars(traits) {
   const wrap = document.createElement("div");
-  wrap.className = "traits";
+  wrap.className = "traits labelled";
+  wrap.dataset.noI18n = "";
   for (const key of ["speed", "stamina", "accel", "recovery", "temperament", "soundness"]) {
+    const item = document.createElement("div");
+    item.className = "trait-item";
+    const name = document.createElement("span");
+    name.className = "trait-name";
+    name.textContent = TRAIT_PT[key];
+    const num = document.createElement("b");
+    num.className = "trait-num";
+    num.textContent = traits ? nf(traits[key], 1) : "?";
     const cell = document.createElement("div");
     cell.className = "trait";
-    cell.title = `${key}: ${traits ? traits[key] : "?"}`;
+    cell.title = `${TRAIT_PT[key]}: ${traits ? traits[key] : "?"} de 12`;
     cell.setAttribute("role", "meter");
     cell.setAttribute("aria-label", key);
     cell.setAttribute("aria-valuemin", "0");
@@ -771,9 +796,24 @@ function traitBars(traits) {
     const fill = document.createElement("i");
     fill.style.width = `${Math.min(100, ((traits ? traits[key] : 0) / 12) * 100)}%`;
     cell.append(fill);
-    wrap.append(cell);
+    item.append(name, num, cell);
+    wrap.append(item);
   }
   return wrap;
+}
+/** A horse's card for the moments before a race: its name, what kind of horse it is, and its six figures. */
+function horseBrief(horse) {
+  const box = document.createElement("div");
+  box.className = "horse-brief";
+  box.dataset.noI18n = "";
+  const type = horseType(horse.traits);
+  const head = document.createElement("p");
+  head.className = "horse-brief-head";
+  head.innerHTML = `<b>${esc(horse.name)}</b>${type ? ` <span class="world-tag type-${type}">${type}</span> <span class="hint">${esc(TYPE_NOTE[type])}</span>` : ""}`;
+  box.append(head);
+  if (horse.traits) box.append(traitBars(horse.traits));
+  else { const none = document.createElement("p"); none.className = "hint"; none.textContent = "Atributos não revelados."; box.append(none); }
+  return box;
 }
 
 let replayTimer = null;
@@ -1245,7 +1285,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.84.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.85.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2077,7 +2117,9 @@ function renderPaddock(v) {
           `<span class="runner-form"><span>${against}</span><i style="--form:${width}%"></i></span>` +
           odds +
           `<span class="runner-tags"><span class="tag">${tactic(row.tactic)}</span>` +
-          `${row.stakes ? `<span class="tag elite">stakes class</span>` : ""}</span></li>`
+          `${row.stakes ? `<span class="tag elite">stakes class</span>` : ""}</span>` +
+          (row.mine && row.traits ? `<span class="runner-traits" data-no-i18n><b>${horseType(row.traits)}</b> · ${esc(traitLine(row.traits))}</span>` : "") +
+          `</li>`
         );
       })
       .join("") +
@@ -2737,7 +2779,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.84.0");
+      module ??= await import("./registry-card.js?v=0.85.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2801,7 +2843,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.84.0");
+  recapModule ??= import("./recap.js?v=0.85.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3054,6 +3096,7 @@ function renderLeague(w) {
   const myClasses = new Set([...active.values()].map((r) => l.classes[r.horseId]).filter(Boolean));
   // every slot has a race for each class: the card shows the ones this player has something to do with
   const shown = l.upcoming.filter((m) => m.mine || (myClasses.has(m.class) && !mySlots.has(slotOf(m))) || (m.state === "posted" && m.entered > 0)).slice(0, 9);
+  const traitsOf = (horseId) => (view?.horses ?? []).find((h) => h.id === horseId)?.traits ?? null;
   const meeting = (m) => {
     const fit = [...active.values()].filter((r) => l.classes[r.horseId] === m.class && !busy.has(r.horseId));
     const purse = Math.floor(m.entered * l.fee * 0.8) + l.subsidy;
@@ -3068,7 +3111,8 @@ function renderLeague(w) {
     } else if (fit.length) {
       act = `<form class="league-enter" data-league-enter="${esc(m.id)}">` +
         (fit.length > 1 ? `<select name="horse" aria-label="Cavalo">${fit.map((r) => `<option value="${esc(r.horseId)}">${esc(r.horse)}</option>`).join("")}</select>` : `<input type="hidden" name="horse" value="${esc(fit[0].horseId)}"><span class="league-horse">${esc(fit[0].horse)}</span>`) +
-        `<button class="brass" type="submit">Inscrever · ${esc(stud(l.fee))}</button></form>`;
+        `<button class="brass" type="submit">Inscrever · ${esc(stud(l.fee))}</button></form>` +
+        fit.slice(0, 3).map((r) => { const t = traitsOf(r.horseId); return t ? `<p class="league-traits"><b>${esc(String(r.horse).replace(/ · arrendado$/, ""))}</b> · <span class="world-tag type-${horseType(t)}">${horseType(t)}</span> ${esc(traitLine(t))}</p>` : ""; }).join("");
     } else {
       act = `<span class="hint">sem cavalo seu desta classe com baia paga</span>`;
     }
@@ -3903,7 +3947,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.84.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.85.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -4991,6 +5035,49 @@ if (watchButton) {
   });
 }
 
+/**
+ * On a phone the screens are a bar at the foot of the page: four under the thumb, the others
+ * behind "Mais". Eleven tabs in a strip that scrolls sideways hid most of the game.
+ */
+const PHONE_MAIN = ["yard", "racing", "breeding", "studs"];
+function closeMore() {
+  const sheet = el("more-sheet");
+  if (sheet) sheet.hidden = true;
+  el("tab-more")?.setAttribute("aria-expanded", "false");
+}
+function openMore() {
+  const sheet = el("more-sheet");
+  if (!sheet) return;
+  sheet.replaceChildren();
+  for (const tab of document.querySelectorAll(".tab")) {
+    if (tab.hidden || PHONE_MAIN.includes(tab.dataset.screen)) continue;
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "more-item";
+    item.setAttribute("role", "menuitem");
+    item.dataset.go = tab.dataset.screen;
+    item.textContent = (tab.childNodes[0]?.textContent ?? tab.textContent).trim();
+    if (tab.getAttribute("aria-current") === "true") item.setAttribute("aria-current", "true");
+    const badge = tab.querySelector(".badge");
+    if (badge && badge.textContent.trim() !== "0") { const b = document.createElement("span"); b.className = "badge"; b.textContent = badge.textContent; item.append(" ", b); }
+    item.addEventListener("click", () => { closeMore(); showScreen(item.dataset.go); draw(); window.scrollTo({ top: 0 }); });
+    sheet.append(item);
+  }
+  const sound = document.createElement("button");
+  sound.type = "button";
+  sound.className = "more-item more-sound";
+  sound.textContent = el("sound")?.textContent ?? "som";
+  sound.addEventListener("click", () => { el("sound")?.click(); sound.textContent = el("sound")?.textContent ?? "som"; });
+  sheet.append(sound);
+  sheet.hidden = false;
+  el("tab-more")?.setAttribute("aria-expanded", "true");
+}
+el("tab-more")?.addEventListener("click", () => (el("more-sheet")?.hidden === false ? closeMore() : openMore()));
+document.addEventListener("click", (event) => {
+  if (el("more-sheet")?.hidden === false && !event.target.closest?.("#more-sheet, #tab-more")) closeMore();
+});
+for (const tab of document.querySelectorAll(".tab")) tab.classList.toggle("phone-main", PHONE_MAIN.includes(tab.dataset.screen));
+
 for (const tab of document.querySelectorAll(".tab")) {
   tab.setAttribute(
     "aria-keyshortcuts",
@@ -5446,9 +5533,11 @@ const ROOM_RACE = {
   live: () => cloudApi("/api/race/live", { token: tokenStore.get() }),
   order: (key, inputs) => cloudApi("/api/race/live/order", { method: "POST", token: tokenStore.get(), body: { key, inputs } }),
   after: () => send({ type: "join", playerId: playerId() }),
+  horses: () => view?.stable?.entries ?? [],
 };
 /** A league meeting as a race to wait for and ride: the same screen, another source. */
 const leagueRace = (meetingId) => ({
+  horses: () => [worldData?.league?.upcoming?.find((m) => m.id === meetingId)?.mine].filter(Boolean),
   live: () => cloudApi(`/api/league/live?meeting=${encodeURIComponent(meetingId)}`, { token: tokenStore.get() }),
   order: (key, inputs) => cloudApi("/api/league/live/order", { method: "POST", token: tokenStore.get(), body: { meeting: meetingId, inputs } }),
   after: () => { worldAsked = 0; worldCall("/api/world").catch(() => {}); },
@@ -5486,6 +5575,14 @@ async function rideOfficialOnline(source = ROOM_RACE) {
   out.id = "wait-leave";
   out.textContent = "Sair da espera";
   out.addEventListener("click", leave);
+  // who she is about to ride: the wait was a clock on a black screen
+  const mounts = (source.horses ? source.horses() : []).map((id) => (view?.horses ?? []).find((h) => h.id === id)).filter(Boolean);
+  if (mounts.length) {
+    const briefs = document.createElement("div");
+    briefs.className = "wait-horses";
+    for (const horse of mounts.slice(0, 3)) briefs.append(horseBrief(horse));
+    card.append(briefs);
+  }
   card.append(out);
   stage.host.append(card);
   const countdown = setInterval(() => {
