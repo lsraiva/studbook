@@ -827,6 +827,9 @@ export function translate(value) {
 }
 
 const ERROR_MAP = new Map(Object.entries({
+  "the current password is wrong": "A senha atual não confere.",
+  "the new password is the same as the current one": "A senha nova é igual à atual.",
+  "too many wrong passwords: wait a few minutes": "Muitas senhas erradas: espere alguns minutos.",
   "an account with a wallet cannot change rooms yet: its tokens would have to follow": "Uma conta com carteira vinculada ainda não pode mudar de sala: os tokens teriam de ir junto.",
   "that room is archived": "Essa sala não tem mais ninguém.",
   "The destination room is full.": "Essa sala está cheia.",

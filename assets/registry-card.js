@@ -14,8 +14,8 @@
  * What it shows comes from what the token stores (bloodline, season of birth, look genes), so
  * anyone can draw the same card again. 1080 × 1350, drawn on a canvas in the browser.
  */
-import { remapPixels } from "./coat-portrait.js?v=0.85.0"; // same URL as ui.js: one module, one cache
-import { REGISTRY_PLATES, REGISTRY_GOINGS } from "./registry-meta.js?v=0.85.0";
+import { remapPixels } from "./coat-portrait.js?v=0.86.0"; // same URL as ui.js: one module, one cache
+import { REGISTRY_PLATES, REGISTRY_GOINGS } from "./registry-meta.js?v=0.86.0";
 
 export const CARD_W = 1080, CARD_H = 1350;
 export const POSES = Object.freeze(["bust", "stand", "gallop"]);

@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.85.0";
-import { paintCoat } from "./coat-portrait.js?v=0.85.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.85.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.85.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.86.0";
+import { paintCoat } from "./coat-portrait.js?v=0.86.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.86.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.86.0";
 
 import {
   applyAction,
@@ -1285,7 +1285,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.85.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.86.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -1686,6 +1686,109 @@ function renderPlayers(v) {
 }
 
 let tableJoinNote = ""; // why the last try to join a room was refused, kept on the page
+/**
+ * The markets' filters (0.86): ninety lots with no way to look for one. Search by name, bloodline,
+ * what the balance can pay, and an order. The choices live here, so a redraw keeps them.
+ */
+const marketFilters = { studs: { text: "", line: "any", afford: false, sort: "default" }, horses: { text: "", line: "any", sex: "any", afford: false, sort: "default" } };
+const MARKET_SORT = { default: "como listado", cheap: "menor preço", dear: "maior preço", best: "maior valor" };
+function marketPick(kind, lots, v) {
+  const f = marketFilters[kind];
+  const nameOf = (lot) => String(kind === "studs" ? lot.sireName : lot.horseName).toLowerCase();
+  const lineOf = (lot) => (kind === "studs" ? lot.sireLineage : lot.horseLineage);
+  const valueOf = (lot) => (kind === "studs" ? lot.sireValue : lot.horseValue) ?? 0;
+  const text = f.text.trim().toLowerCase();
+  let out = lots.filter((lot) =>
+    (!text || nameOf(lot).includes(text) || String(lot.sellerName ?? "").toLowerCase().includes(text)) &&
+    (f.line === "any" || lineOf(lot) === f.line) &&
+    (kind !== "horses" || f.sex === "any" || lot.horseSex === f.sex) &&
+    (!f.afford || lot.mine || lot.price <= (v.stable?.guineas ?? 0)));
+  if (f.sort === "cheap") out = [...out].sort((a, b) => a.price - b.price);
+  if (f.sort === "dear") out = [...out].sort((a, b) => b.price - a.price);
+  if (f.sort === "best") out = [...out].sort((a, b) => valueOf(b) - valueOf(a));
+  return out;
+}
+function marketFilterBar(kind, lots, shown) {
+  const host = el(`filter-${kind}`);
+  if (!host) return;
+  const f = marketFilters[kind];
+  const lines = [...new Set(lots.map((lot) => (kind === "studs" ? lot.sireLineage : lot.horseLineage)).filter(Boolean))].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+  const mark = lines.join(",");
+  if (host.dataset.lines !== mark || !host.firstChild) {
+    // built once, and again only when the bloodlines on offer change: what is being typed stays
+    host.dataset.lines = mark;
+    host.innerHTML =
+      `<input type="search" data-f="text" placeholder="buscar por nome${kind === "studs" ? " do garanhão" : ""} ou vendedor" aria-label="Buscar">` +
+      `<select data-f="line" aria-label="Linhagem"><option value="any">linhagem: todas</option>${lines.map((line) => `<option value="${esc(line)}">linhagem: ${esc(line)}</option>`).join("")}</select>` +
+      (kind === "horses" ? `<select data-f="sex" aria-label="Sexo"><option value="any">sexo: todos</option><option value="F">sexo: fêmea</option><option value="M">sexo: macho</option></select>` : "") +
+      `<select data-f="sort" aria-label="Ordem">${Object.entries(MARKET_SORT).map(([value, label]) => `<option value="${value}">ordem: ${label}</option>`).join("")}</select>` +
+      `<label class="market-afford"><input type="checkbox" data-f="afford"> cabem no meu saldo</label>` +
+      `<button class="tiny" type="button" data-f="clear">limpar</button>` +
+      `<span class="hint market-count" aria-live="polite"></span>`;
+    for (const node of host.querySelectorAll("[data-f]")) {
+      const key = node.dataset.f;
+      if (key === "clear") { node.addEventListener("click", () => { Object.assign(f, { text: "", line: "any", afford: false, sort: "default" }, kind === "horses" ? { sex: "any" } : {}); host.dataset.lines = ""; draw(); }); continue; }
+      if (node.type === "checkbox") node.checked = Boolean(f[key]); else node.value = f[key];
+      node.addEventListener(node.type === "search" ? "input" : "change", () => { f[key] = node.type === "checkbox" ? node.checked : node.value; draw(); });
+    }
+    if (f.line !== "any" && !lines.includes(f.line)) f.line = "any";
+  }
+  const count = host.querySelector(".market-count");
+  if (count) count.textContent = shown === lots.length ? `${nf(lots.length)} ${lots.length === 1 ? "lote" : "lotes"}` : `mostrando ${nf(shown)} de ${nf(lots.length)}`;
+  host.hidden = lots.length === 0;
+}
+
+/**
+ * The account, online (0.86): who is signed in, the password, the stable's name and the way out, in
+ * one place. Drawn again only when what it shows changes, and never while a field of it is in use.
+ */
+function renderAccountOnline(v) {
+  const host = el("account-online");
+  if (!host) return;
+  const on = Boolean(v.cloud && v.account);
+  host.hidden = !on;
+  if (!on) { host.innerHTML = ""; host.dataset.mark = ""; return; }
+  const mark = `${v.account.email}|${v.account.verified}|${v.stable?.name}`;
+  if (host.dataset.mark === mark || host.contains(document.activeElement)) return;
+  host.dataset.mark = mark;
+  host.innerHTML =
+    `<div class="account-card"><h3>Sua conta</h3>` +
+    `<p class="account-line"><span>E-mail</span><b id="account-email">${esc(v.account.email ?? "")}</b> <span class="world-tag">${v.account.verified ? "confirmado" : "não confirmado"}</span></p>` +
+    `<p class="hint">A troca de e-mail ainda não existe: ela depende do envio de um código para o endereço novo, e o jogo ainda não envia e-mail de verdade.</p>` +
+    `<form id="account-name" class="account-form" novalidate><label>Nome do estábulo <input name="name" type="text" maxlength="24" value="${esc(v.stable?.name ?? "")}" autocomplete="off"></label><button class="tiny" type="submit">Salvar nome</button></form>` +
+    `<form id="account-password" class="account-form" novalidate><label>Senha atual <input name="current" type="password" autocomplete="current-password"></label>` +
+    `<label>Senha nova <input name="next" type="password" autocomplete="new-password" minlength="8"></label><button class="tiny" type="submit">Trocar senha</button></form>` +
+    `<p class="hint" id="account-note" role="status" hidden></p>` +
+    `<p class="hint">Trocar a senha encerra as outras sessões desta conta; esta continua aberta.</p>` +
+    `<button class="tiny" type="button" id="account-signout">Sair da conta</button></div>`;
+  const note = host.querySelector("#account-note");
+  const say = (text, bad) => { note.textContent = text; note.hidden = false; note.classList.toggle("bad", Boolean(bad)); };
+  host.querySelector("#account-name").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = String(event.target.name.value ?? "").trim();
+    if (name.length < 2) return say("O nome precisa de pelo menos dois caracteres.", true);
+    act({ type: "nameStable", name });
+    say("Nome enviado.");
+  });
+  host.querySelector("#account-password").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const current = form.current.value, next = form.next.value;
+    if (!current) return say("Digite a senha atual.", true);
+    if (next.length < 8) return say("A senha nova precisa de pelo menos 8 caracteres.", true);
+    const button = form.querySelector("button");
+    button.disabled = true;
+    try {
+      const out = await cloudApi("/api/password", { method: "POST", token: tokenStore.get(), body: { current, next } });
+      form.reset();
+      say(`Senha trocada.${out.sessionsEnded ? ` ${nf(out.sessionsEnded)} ${out.sessionsEnded === 1 ? "outra sessão foi encerrada" : "outras sessões foram encerradas"}.` : ""}`);
+    } catch (error) {
+      say(translateMessage(error?.message ?? String(error)), true);
+    } finally { button.disabled = false; }
+  });
+  host.querySelector("#account-signout").addEventListener("click", () => document.querySelector(".bar .whoami button")?.click());
+}
+
 /** The room sets the deadline; the screen only reads it, once a second, while it is open. */
 function tickClock() {
   const node = el("clock-count");
@@ -2779,7 +2882,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.85.0");
+      module ??= await import("./registry-card.js?v=0.86.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2843,7 +2946,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.85.0");
+  recapModule ??= import("./recap.js?v=0.86.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3947,7 +4050,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.85.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.86.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -4696,14 +4799,27 @@ function draw() {
   // Identical coverings (same stallion, seller and price) are one card with a dose count: five
   // copies of the same lot said nothing a number cannot.
   const groups = new Map();
-  for (const lot of studLots) {
+  const studsShown = marketPick("studs", studLots, v);
+  const horsesShown = marketPick("horses", horseMarket, v);
+  marketFilterBar("studs", studLots, studsShown.length);
+  marketFilterBar("horses", horseMarket, horsesShown.length);
+  for (const [box, all, shown] of [[listings, studLots, studsShown], [horseCards, horseMarket, horsesShown]]) {
+    if (box && all.length && !shown.length) {
+      const none = document.createElement("p");
+      none.className = "hint empty-state";
+      none.dataset.noI18n = "";
+      none.textContent = "Nenhum lote com esses filtros. Use “limpar” para ver todos.";
+      box.append(none);
+    }
+  }
+  for (const lot of studsShown) {
     const key = [lot.sireId, lot.seller, lot.price, lot.select, lot.mine, lot.vintage].join("|");
     const group = groups.get(key);
     if (group) group.count += 1;
     else groups.set(key, { lot, count: 1 });
   }
   for (const { lot, count } of [...groups.values()].slice(0, 30)) listings?.append(lotCard(lot, v, count));
-  for (const lot of horseMarket.slice(0, 30)) horseCards?.append(lotCard(lot, v, 1));
+  for (const lot of horsesShown.slice(0, 30)) horseCards?.append(lotCard(lot, v, 1));
 
   // Requests: the demand side of the market, where you name the genetics you want.
   const wantCount = el("want-count");
@@ -4829,6 +4945,7 @@ function draw() {
     }
   }
 
+  renderAccountOnline(v);
   // the account panel: what this save is, and the tools for starting it again
   const account = el("account");
   if (account) {
