@@ -1,6 +1,6 @@
 # Release 0.86.0 — the markets searched and filtered, the account in one place, the League explained
 
-State: **not deployed** (branch `feat/qa11-markets-account-20261203`).
+State: **deployed** 2026-12-03 to the app `studbook` (gru), revision `8365349` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261203T202335Z` (SHA256 `fd295f0c…7d9a`, matched on the machine), restore tested: 36 accounts, 1,199 horses, 0 problems; the 0.86 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. After the deploy the page serves the markets' filter bars and the account block, `/api/password` answers 401 without a session, and the world's audit is true. The new screens were not played on production after the deploy.
 
 The rest of QA round 11 that could be done without outside services.
 
