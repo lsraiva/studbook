@@ -2310,3 +2310,25 @@ button.busy { opacity: 0.75; cursor: progress; }
 .race-runners { margin-top: 0.15rem; }
 .race-join input[type="password"] { min-width: 0; flex: 1 1 9rem; }
 .league-meeting.race h4 { color: var(--cream); }
+
+/* ---- 0.91: first steps in the League ---- */
+.guide { margin-bottom: 0.9rem; border-color: var(--note-line); }
+.guide[hidden] { display: none; }
+.guide-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); }
+.guide-head h2 { margin: 0; flex: 1 1 12rem; }
+.guide-count { color: var(--brass); font-variant-numeric: tabular-nums; }
+.guide-steps { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-2); }
+.guide-step { display: grid; grid-template-columns: 1.9rem minmax(0, 1fr); gap: var(--space-2); align-items: start; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+.guide-step b { color: var(--cream); font-weight: 600; }
+.guide-step.done b { color: var(--muted); font-weight: 400; }
+.guide-step.here { border-color: var(--brass-deep); color: inherit; }
+.guide-step p { margin: 0.3rem 0 0.55rem; }
+.guide-step button { min-height: 44px; }
+.guide-mark { display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 1px solid var(--line); font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.guide-step.here .guide-mark { border-color: var(--brass); color: var(--brass); }
+.guide-step.done .guide-mark { border-color: var(--brass-deep); color: var(--brass); }
+.guide-ok { font-size: 0.78rem; color: var(--brass); margin-left: 0.3rem; }
+.guide-done { margin: var(--space-2) 0 0; }
+.guide-back { margin: 0 0 var(--space-3); }
+.guide-back[hidden] { display: none; }
+.guide-flash { outline: 2px solid var(--brass); outline-offset: 4px; border-radius: 8px; }
