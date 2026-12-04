@@ -36,6 +36,7 @@ import { lookGenesOf, packLook, lookCode, isLookGenes } from "../assets/phenotyp
 import * as World from "./world.mjs";
 import * as League from "./league.mjs";
 import * as Lease from "./lease.mjs";
+import * as Custom from "./custom.mjs";
 
 import {
   LOCI as LOCUS_ORDER,
@@ -243,6 +244,9 @@ const stableNameOf = (userId) => { const room = roomOf(userId); return room ? st
 const LEAGUE_EVERY_MS = Number(process.env.LEAGUE_EVERY_MS ?? 15 * 60_000);
 const LEAGUE_CLOSE_MS = Number(process.env.LEAGUE_CLOSE_MS ?? 60_000);
 const leagueOpts = { every: LEAGUE_EVERY_MS, closeBefore: LEAGUE_CLOSE_MS, ahead: 4 };
+// the players' own races: how long one of their "minutes" is, and how long before the off entries close (shorter in tests)
+const RACE_MINUTE_MS = Number(process.env.RACE_MINUTE_MS ?? 60_000);
+const RACE_CLOSE_MS = Number(process.env.RACE_CLOSE_MS ?? Custom.CLOSE_BEFORE_MS);
 const leagueLives = new Map();   // meeting id -> the race being run
 const leagueDone = new Map();    // meeting id -> the race just run, for those who rode it
 let leagueBusy = false;
@@ -285,6 +289,20 @@ function leagueField(meeting) {
   for (const entry of pool) { if (field.length >= League.FIELD) break; field.push(entry); }
   return { field, scratched };
 }
+/** The horses of a race the players made: each entrant's own, and nobody else's. */
+function raceField(race) {
+  const field = [];
+  const scratched = [];
+  for (const entry of race.entries) {
+    const room = roomOf(entry.userId);
+    const stable = room ? stableOf(room.state, entry.userId) : null;
+    const horse = stable?.horses.includes(entry.horseId) ? horseById(room.state, entry.horseId) : null;
+    const stall = world.stalls.find((s) => s.horseId === entry.horseId);
+    if (!horse || horse.retired || !stall || stall.until <= race.startsAt) { scratched.push(entry.userId); continue; }
+    field.push({ horse, stableId: entry.userId, stableName: stableNameOf(entry.userId) ?? stable.name, tactic: (stable.tactics && stable.tactics[horse.id]) || "steady" });
+  }
+  return { field, scratched };
+}
 async function leagueTick(now) {
   if (!WORLD_ON || !world || leagueBusy || storageFault || maintenanceMode) return;
   leagueBusy = true;
@@ -311,6 +329,20 @@ async function leagueTick(now) {
       leagueLives.set(meeting.id, { prep, startsAt: Math.max(meeting.startsAt, now + 1000), speed: LIVE_SPEED > 0 ? LIVE_SPEED : pace.speed, tickHz: auto.tickHz, rides: new Map(), version: 0, cache: { version: 0, views: new Map(), end: pace.end }, auto: auto.placings });
       try { await worldChange((w) => League.post(w, meeting.id)); } catch (error) { leagueLives.delete(meeting.id); throw error; }
     }
+    // the races the players made (server/custom.mjs): only their own horses, no house in the field
+    for (const race of world.custom?.races ?? []) {
+      if (race.state === "posted" && !leagueLives.has(race.id)) { await worldChange((w) => Custom.callOff(w, race.id, "restart")); continue; }
+      if (race.state !== "open" || race.closesAt > now) continue;
+      const { field, scratched } = raceField(race);
+      for (const userId of scratched) await worldChange((w) => Custom.scratch(w, race.id, userId));
+      if (field.length < Math.max(Custom.MIN_RUNNERS, race.min)) { await worldChange((w) => Custom.post(w, race.id)); continue; }
+      const prep = prepareField({ condition: race.going, seed: randomBytes(16).toString("hex"), field });
+      const auto = runLive(prep);
+      const pace = livePace(auto);
+      leagueLives.set(race.id, { prep, startsAt: Math.max(race.startsAt, now + 1000), speed: LIVE_SPEED > 0 ? LIVE_SPEED : pace.speed, tickHz: auto.tickHz, rides: new Map(), version: 0, cache: { version: -1, views: new Map(), end: null }, auto, custom: true });
+      try { await worldChange((w) => Custom.post(w, race.id)); } catch (error) { leagueLives.delete(race.id); throw error; }
+      if (world.custom.races.find((r) => r.id === race.id)?.state !== "posted") leagueLives.delete(race.id);
+    }
     for (const [meetingId, live] of leagueLives) {
       if (liveClock(live, now).elapsed < liveEnd(live) + 1.5) continue;
       const race = runLive(live.prep, { rides: ridesOf(live) });
@@ -321,11 +353,11 @@ async function leagueTick(now) {
         return { horseId: card.horseId, userId: String(card.stableId).startsWith("house:") ? null : card.stableId, name: card.name };
       });
       try {
-        await worldChange((w) => League.settle(w, meetingId, { order, hash: race.hash, now }));
+        await worldChange((w) => (live.custom ? Custom.settle(w, meetingId, { order, hash: race.hash, now }) : League.settle(w, meetingId, { order, hash: race.hash, now })));
         leagueDone.set(meetingId, { at: Date.now(), prep: live.prep, rides: live.rides, speed: live.speed, auto: live.auto, version: live.version });
       } catch (error) {
         console.error("league settle failed for", meetingId, error.message);
-        await worldChange((w) => League.callOff(w, meetingId)).catch(() => {});
+        await worldChange((w) => (live.custom ? Custom.callOff(w, meetingId) : League.callOff(w, meetingId))).catch(() => {});
       }
       leagueLives.delete(meetingId);
     }
@@ -371,7 +403,7 @@ function leagueAnswer(asked, userId, now) {
     const race = done.views.get(userId);
     return { phase: "finished", race: { ...publicRace(race), complete: true, rev: done.version, autoPlace: autoPlaceOf(done, race) }, speed: done.speed };
   }
-  const meeting = world.league?.meetings.find((m) => m.id === meetingId);
+  const meeting = world.league?.meetings.find((m) => m.id === meetingId) ?? world.custom?.races.find((r) => r.id === meetingId);
   if (!meeting) throw httpError(404, "no such meeting", "meeting");
   return { phase: "waiting", closesIn: Math.max(0, meeting.startsAt - now), countdown: 0, possible: meeting.state === "open", mine: meeting.entries.some((e) => e.userId === userId), state: meeting.state };
 }
@@ -398,7 +430,7 @@ function careerOf(horse, horseId) {
  */
 async function syncLeagueHorses(now) {
   if (!WORLD_ON || !world || storageFault) return;
-  const entered = new Set((world.league?.meetings ?? []).filter((m) => m.state === "open" || m.state === "posted").flatMap((m) => m.entries.map((e) => e.horseId)));
+  const entered = new Set([...(world.league?.meetings ?? []), ...(world.custom?.races ?? [])].filter((m) => m.state === "open" || m.state === "posted").flatMap((m) => m.entries.map((e) => e.horseId)));
   for (const stall of [...world.stalls]) {
     if (stall.atFoot) continue;
     const room = roomOf(stall.userId);
@@ -448,7 +480,7 @@ function worldPayload(userId) {
   for (const [horseId, lease] of Object.entries(world.leases ?? {})) if (lease.rider === userId && lease.state === "taken") tell(lease.owner, horseId);
   // the card as it will be at the next tick, so a first look already shows the coming meetings
   const carded = League.ensureMeetings(world, now, leagueOpts);
-  return { ...World.worldView(world, userId, { now, nameOf: stableNameOf }), leases, career, startsPerYear: League.STARTS_PER_YEAR, league: { ...League.leagueView(carded, userId, { now, nameOf: stableNameOf }), every: LEAGUE_EVERY_MS, classes } };
+  return { ...World.worldView(world, userId, { now, nameOf: stableNameOf }), leases, career, races: Custom.view(world, userId, { nameOf: stableNameOf }), startsPerYear: League.STARTS_PER_YEAR, league: { ...League.leagueView(carded, userId, { now, nameOf: stableNameOf }), every: LEAGUE_EVERY_MS, classes } };
 }
 function requireWorld() {
   if (!WORLD_ON || !world) throw httpError(404, "no such endpoint", "noworld");
@@ -1702,6 +1734,20 @@ const server = createServer(async (req, res) => {
       } else if (what === "lease/take") await worldChange((w) => Lease.take(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
       else if (what === "lease/end") await worldChange((w) => Lease.end(w, { userId: user.id, horseId: String(body.horseId ?? ""), now }));
       else if (what === "league/withdraw") await worldChange((w) => League.withdraw(w, { userId: user.id, meetingId: String(body.meetingId ?? ""), now }));
+      else if (what === "race/create" || what === "race/join") {
+        // a race the players make: with one's own registered horse, as it is today
+        const horse = keptHorse(user.id, String(body.horseId ?? ""));
+        if (!horse) throw httpError(400, "that is not your horse", "owner");
+        if (horse.retired || horse.age < 2) throw httpError(400, "that horse is not of an age to race", "age");
+        await syncLeagueHorses(now);
+        const mine = { userId: user.id, horseId: horse.id, value: horse.value, now, left: careerOf(horse, horse.id).left, away: Boolean(horse.away) };
+        if (what === "race/create") {
+          await worldChange((w) => Custom.create(w, { ...mine, going: String(body.going ?? ""), cls: String(body.class ?? Custom.ANY), min: Number(body.min), max: Number(body.max), fee: Number(body.fee ?? 0), open: body.open !== false, pass: String(body.pass ?? ""), minutes: Number(body.minutes), salt: randomBytes(8).toString("hex"), minuteMs: RACE_MINUTE_MS, closeBefore: RACE_CLOSE_MS }));
+        } else {
+          await worldChange((w) => Custom.join(w, { ...mine, raceId: String(body.raceId ?? ""), pass: String(body.pass ?? "") }));
+        }
+      } else if (what === "race/leave") await worldChange((w) => Custom.leave(w, { userId: user.id, raceId: String(body.raceId ?? ""), now }));
+      else if (what === "race/cancel") await worldChange((w) => Custom.cancel(w, { userId: user.id, raceId: String(body.raceId ?? ""), now }));
       else throw httpError(404, "no such endpoint", "noworld");
       await syncLeagueHorses(Date.now());
       return send(res, 200, { world: worldPayload(user.id) });

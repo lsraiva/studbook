@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.88.0";
-import { paintCoat } from "./coat-portrait.js?v=0.88.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.88.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.88.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.89.0";
+import { paintCoat } from "./coat-portrait.js?v=0.89.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.89.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.89.0";
 
 import {
   applyAction,
@@ -1322,7 +1322,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.88.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.89.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2924,7 +2924,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.88.0");
+      module ??= await import("./registry-card.js?v=0.89.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2988,7 +2988,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.88.0");
+  recapModule ??= import("./recap.js?v=0.89.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3143,7 +3143,7 @@ const gns = (n) => `₲ ${nf(n)}`;
 function formChoices(host) {
   const kept = new Map();
   for (const form of host.querySelectorAll("form")) {
-    const name = form.id || form.dataset.worldHaras || form.dataset.leagueEnter;
+    const name = form.id || form.dataset.worldHaras || form.dataset.leagueEnter || form.dataset.raceJoin;
     if (!name) continue;
     for (const field of form.querySelectorAll("select, input:not([type=hidden])")) {
       const touched = field.tagName === "SELECT"
@@ -3157,7 +3157,7 @@ function formChoices(host) {
 function restoreChoices(host, kept, selectsOnly) {
   if (!kept.size) return;
   for (const form of host.querySelectorAll("form")) {
-    const name = form.id || form.dataset.worldHaras || form.dataset.leagueEnter;
+    const name = form.id || form.dataset.worldHaras || form.dataset.leagueEnter || form.dataset.raceJoin;
     if (!name) continue;
     for (const field of form.querySelectorAll("select, input:not([type=hidden])")) {
       const was = kept.get(`${name}/${field.name}`);
@@ -3205,7 +3205,7 @@ function worldTick(v) {
     return;
   }
   // ask when the panel first appears, and again now and then: other players rent and buy too
-  const soon = (worldData?.league?.upcoming ?? []).some((m) => m.startsAt - Date.now() < 90_000);
+  const soon = [...(worldData?.league?.upcoming ?? []), ...(worldData?.races?.open ?? [])].some((m) => m.startsAt - Date.now() < 90_000);
   if (!worldLoading && Date.now() - worldAsked > (soon ? 5_000 : 20_000)) {
     worldLoading = true;
     worldAsked = Date.now();
@@ -3226,6 +3226,73 @@ async function worldDo(button, path, body, done) {
   }
 }
 const LEAGUE_GOING = { sprint: "Sprint · 1.200 m", mile: "Milha · 1.600 m", classic: "Clássico · 2.000 m", flying: "Largada lançada · 1.000 m", yielding: "Pista macia · 2.200 m", staying: "Fundo · 2.800 m", heavy: "Pista pesada · 2.000 m" };
+/**
+ * The races the players make for themselves (server/custom.mjs), on the League's screen: the ones
+ * open to join, the form that makes one, and the last that were run. The page decides nothing: it
+ * offers what the rules sent with the list allow, and the server answers.
+ */
+function renderRaces(w) {
+  const R = w.races;
+  const l = w.league;
+  if (!R || !l) return "";
+  const rules = R.rules;
+  const classOfHorse = (id) => l.classes?.[id] ?? null;
+  // her horses that may run today: registered, stall paid, at the League, with a class
+  const ready = w.registered.filter((r) => r.active && !r.atFoot && classOfHorse(r.horseId) && w.career?.[r.horseId]?.away);
+  const busy = new Set([...l.upcoming.map((m) => m.mine), ...R.open.map((r) => r.mine)].filter(Boolean));
+  const free = ready.filter((r) => !busy.has(r.horseId));
+  const kindOf = (r) => (r.fee ? `inscrição de ${stud(r.fee)}` : "amistosa");
+  const classText = (cls) => (cls === rules.any ? "qualquer classe" : `Classe ${cls}`);
+  const now = Date.now();
+  const card = (r) => {
+    const fit = free.filter((h) => r.class === rules.any || classOfHorse(h.horseId) === r.class);
+    let act = "";
+    if (r.mine) {
+      act = `<button class="brass" type="button" data-league-ride="${esc(r.id)}">Aguardar a largada e montar</button>` +
+        (r.state === "open" && r.closesAt > now ? (r.creator ? `<button class="tiny" type="button" data-race-cancel="${esc(r.id)}">Cancelar corrida</button>` : `<button class="tiny" type="button" data-race-leave="${esc(r.id)}">Sair</button>`) : "");
+    } else if (r.state === "posted") act = `<button class="tiny" type="button" data-league-ride="${esc(r.id)}">Assistir</button>`;
+    else if (r.closesAt <= now) act = `<span class="hint">inscrições encerradas</span>`;
+    else if (r.entered >= r.max) act = `<span class="hint">corrida lotada</span>`;
+    else if (fit.length) {
+      act = `<form class="league-enter race-join" data-race-join="${esc(r.id)}" novalidate>` +
+        (fit.length > 1 ? `<select name="horse" aria-label="Cavalo">${fit.map((h) => `<option value="${esc(h.horseId)}">${esc(h.horse)}</option>`).join("")}</select>` : `<input type="hidden" name="horse" value="${esc(fit[0].horseId)}"><span class="league-horse">${esc(fit[0].horse)}</span>`) +
+        (r.open ? "" : `<input name="pass" type="password" maxlength="32" placeholder="senha da corrida" aria-label="Senha da corrida" autocomplete="off">`) +
+        `<button class="brass" type="submit">${r.fee ? `Entrar · ${esc(stud(r.fee))}` : "Entrar"}</button></form>`;
+    } else act = `<span class="hint">${ready.length ? "sem cavalo seu livre para esta corrida" : "sem cavalo seu na Liga com baia paga"}</span>`;
+    return `<article class="league-meeting race${r.mine ? " mine" : ""}" data-race="${esc(r.id)}"><div><h4>${esc(LEAGUE_GOING[r.going] ?? r.going)} · ${esc(classText(r.class))}</h4>` +
+      `<p class="world-meta">criada por ${esc(r.by)}${r.creator ? " (você)" : ""} · ${r.state === "posted" ? "na largada" : `largada em <span class="countdown" data-closes="${r.startsAt}" role="timer">${remaining(r.startsAt)}</span>`} · ` +
+      `${nf(r.entered)} de ${nf(r.max)} inscritos, mínimo de ${nf(r.min)} · ${esc(kindOf(r))} · ${r.open ? "aberta" : "fechada, com senha"}</p>` +
+      `<p class="world-meta race-runners">${r.runners.map((x) => `${esc(x.horse)} <span class="hint">(${x.mine ? "seu" : esc(x.stable)})</span>`).join(" · ")}</p></div>` +
+      `<div class="league-act">${act}</div></article>`;
+  };
+  const mineOpen = R.open.some((r) => r.creator);
+  const form = mineOpen
+    ? `<p class="hint">Você já tem uma corrida aberta. Quando ela for corrida ou cancelada, pode criar outra.</p>`
+    : !free.length
+      ? `<p class="hint" id="race-none">${ready.length ? "Seus cavalos na Liga já estão inscritos em outra corrida." : "Para criar ou entrar numa corrida você precisa de um cavalo registrado, com baia paga, na Liga."}</p>`
+      : `<form class="world-form race-create" id="race-create" novalidate>` +
+        `<label>Cavalo <select name="horse">${free.map((h) => `<option value="${esc(h.horseId)}">${esc(h.horse)} · Classe ${esc(classOfHorse(h.horseId))}</option>`).join("")}</select></label>` +
+        `<label>Pista <select name="going">${rules.goings.map((g) => `<option value="${esc(g)}">${esc(LEAGUE_GOING[g] ?? g)}</option>`).join("")}</select></label>` +
+        `<label>Quem pode correr <select name="cls"><option value="own">só a classe do meu cavalo</option><option value="${esc(rules.any)}">qualquer classe</option></select></label>` +
+        `<label>Mínimo de cavalos <input name="min" type="number" inputmode="numeric" min="${rules.minRunners}" max="${rules.maxRunners}" value="${rules.minRunners}"></label>` +
+        `<label>Máximo de cavalos <input name="max" type="number" inputmode="numeric" min="${rules.minRunners}" max="${rules.maxRunners}" value="${rules.maxRunners}"></label>` +
+        `<label>Tipo <select name="kind"><option value="friendly">amistosa, sem inscrição</option><option value="fee">com inscrição em $STUD</option></select></label>` +
+        `<label>Inscrição ($STUD) <input name="fee" type="number" inputmode="numeric" min="${rules.fee.min}" max="${rules.fee.max}" value="50"></label>` +
+        `<label>Sala <select name="room"><option value="open">aberta a qualquer jogador</option><option value="closed">fechada, com senha</option></select></label>` +
+        `<label>Senha <input name="pass" type="text" maxlength="32" placeholder="só para sala fechada" autocomplete="off"></label>` +
+        `<label>Largada em <select name="minutes">${rules.minutes.map((m) => `<option value="${m}"${m === 10 ? " selected" : ""}>${nf(m)} minutos</option>`).join("")}</select></label>` +
+        `<button class="brass" type="submit">Criar corrida</button></form>`;
+  const result = (r) => (r.state === "void"
+    ? `<article class="league-result"><h4>${esc(LEAGUE_GOING[r.going] ?? r.going)} · ${esc(classText(r.class))}</h4><p class="hint">${r.why === "short" ? `Não chegou ao mínimo de ${nf(r.min)} cavalos: não foi corrida${r.fee ? ", e as inscrições foram devolvidas" : ""}.` : r.why === "cancelled" ? `Cancelada por quem criou${r.fee ? "; as inscrições foram devolvidas" : ""}.` : `Não foi corrida${r.fee ? "; as inscrições foram devolvidas" : ""}.`}</p></article>`
+    : `<article class="league-result"><h4>${esc(LEAGUE_GOING[r.going] ?? r.going)} · ${esc(classText(r.class))} · ${esc(kindOf(r))}</h4><ol>` +
+      (r.result?.order ?? []).slice(0, 4).map((row) => `<li class="${row.mine ? "mine" : ""}"><b>${esc(row.name)}</b> <span>${esc(row.stable)}</span> <em>${row.prize ? esc(stud(row.prize)) : "—"}</em></li>`).join("") + `</ol></article>`);
+  return `<h3>Corridas de jogadores</h3>` +
+    `<p class="world-note">Qualquer jogador monta uma corrida e os outros entram: você escolhe a pista, quem pode correr, o mínimo e o máximo de cavalos, se a sala é aberta ou fechada com senha, e se é amistosa ou com inscrição. Só correm os cavalos dos jogadores; a casa não completa o campo.</p>` +
+    `<p class="world-note">A amistosa não custa nada e não gasta largada da carreira do cavalo. A corrida com inscrição divide as inscrições como a Liga (${nf(rules.split.purse * 100)}% viram prêmio, ${nf(rules.split.burned * 100)}% são queimados, ${nf(rules.split.treasury * 100)}% vão para a tesouraria) e conta como uma largada. Nenhuma das duas pontua na tabela do mês nem dá troféu. Sem o mínimo de cavalos no fechamento das inscrições, a corrida não acontece e toda inscrição volta.</p>` +
+    `<div class="league-card races-open" id="races-open">${R.open.map(card).join("") || `<p class="hint" id="races-empty">Nenhuma corrida de jogador aberta agora.</p>`}</div>` +
+    `<h4 class="race-create-title">Criar uma corrida</h4>` + form +
+    (R.last.length ? `<h4 class="race-create-title">Últimas corridas de jogadores</h4><div class="league-results" id="races-last">${R.last.slice(0, 4).map(result).join("")}</div>` : "");
+}
 /** The league's part of the panel: the card, the last results and the month's table. */
 function renderLeague(w) {
   const l = w.league;
@@ -3299,6 +3366,8 @@ function renderLeague(w) {
     `<p class="world-note">A cada ${nf(Math.round(l.every / 60_000))} minutos há uma corrida para cada classe (C, B e A), então o seu cavalo sempre tem corrida no próximo horário. Um haras inscreve um cavalo por horário. Com mais de ${nf(l.field)} inscritos numa classe, ela corre em divisões. A inscrição custa ${esc(stud(l.fee))}: 80% viram bolsa, 10% são queimados e 10% vão para a tesouraria. A bolsa de prêmios completa o prêmio, que paga os quatro primeiros (50, 25, 15 e 10%). A casa completa o campo até ${nf(l.field)} cavalos.</p>` +
     `<div class="league-card">${shown.map(meeting).join("") || `<p class="hint" id="league-none">${myClasses.size ? "Nenhuma reunião aberta para os seus cavalos neste momento." : "Você ainda não tem cavalo na Liga com baia paga. Registre um cavalo para ver as reuniões da classe dele."}</p>`}</div>` +
     (l.results.length ? `<h3>Últimos resultados</h3><div class="league-results">${l.results.map(result).join("")}</div>` : "") +
+    // the races the players make come right after the platform's own, before the month's table
+    renderRaces(w) +
     `<h3>Tabela de ${esc(monthName(l.month))}</h3>` + prize + table + last + trophies;
 }
 // the same decimal mark as every other figure of the game (the certificate alone used a comma)
@@ -3525,6 +3594,10 @@ document.addEventListener("click", (event) => {
   }
   const out = event.target.closest?.("[data-league-withdraw]");
   if (out) return void worldDo(out, "/api/world/league/withdraw", { meetingId: out.dataset.leagueWithdraw }, "inscrição retirada e devolvida");
+  const raceLeave = event.target.closest?.("[data-race-leave]");
+  if (raceLeave) return void worldDo(raceLeave, "/api/world/race/leave", { raceId: raceLeave.dataset.raceLeave }, "você saiu da corrida");
+  const raceCancel = event.target.closest?.("[data-race-cancel]");
+  if (raceCancel) return void worldDo(raceCancel, "/api/world/race/cancel", { raceId: raceCancel.dataset.raceCancel }, "corrida cancelada");
   const leaseTake = event.target.closest?.("[data-lease-take]");
   if (leaseTake) return void worldDo(leaseTake, "/api/world/lease/take", { horseId: leaseTake.dataset.leaseTake }, "cavalo arrendado: agora é você quem inscreve e monta");
   const leaseEnd = event.target.closest?.("[data-lease-end]");
@@ -3553,6 +3626,28 @@ document.addEventListener("submit", (event) => {
   if (form?.id === "lease-offer") {
     event.preventDefault();
     return void worldDo(form.querySelector("button"), "/api/world/lease/offer", { horseId: form.horse.value, share: Number(form.share.value) }, "cavalo oferecido para arrendamento");
+  }
+  if (form?.id === "race-create") {
+    event.preventDefault();
+    const W = worldData;
+    const horseId = form.horse.value;
+    const fee = form.kind.value === "fee" ? Number(form.fee.value) : 0;
+    const body = {
+      horseId, going: form.going.value,
+      class: form.cls.value === "own" ? W?.league?.classes?.[horseId] : form.cls.value,
+      min: Number(form.min.value), max: Number(form.max.value), fee,
+      open: form.room.value === "open", pass: form.pass.value, minutes: Number(form.minutes.value),
+    };
+    if (!confirmPay(form.querySelector("button"), `race-create|${JSON.stringify(body)}`, fee, W?.balance ?? 0)) return;
+    return void worldDo(form.querySelector("button"), "/api/world/race/create", body, body.open ? "corrida criada: ela aparece para todos na tela Liga" : "corrida criada: passe a senha para quem vai correr");
+  }
+  if (form?.dataset?.raceJoin) {
+    event.preventDefault();
+    const W = worldData;
+    const race = W?.races?.open?.find((r) => r.id === form.dataset.raceJoin);
+    const fee = race?.fee ?? 0;
+    if (!confirmPay(form.querySelector("button"), `race-join|${form.dataset.raceJoin}|${form.horse.value}`, fee, W?.balance ?? 0)) return;
+    return void worldDo(form.querySelector("button"), "/api/world/race/join", { raceId: form.dataset.raceJoin, horseId: form.horse.value, pass: form.pass?.value ?? "" }, "você entrou na corrida");
   }
   if (form?.dataset?.leagueEnter) {
     event.preventDefault();
@@ -4105,7 +4200,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.88.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.89.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -5727,7 +5822,7 @@ const ROOM_RACE = {
 };
 /** A league meeting as a race to wait for and ride: the same screen, another source. */
 const leagueRace = (meetingId) => ({
-  horses: () => [worldData?.league?.upcoming?.find((m) => m.id === meetingId)?.mine].filter(Boolean),
+  horses: () => [(worldData?.league?.upcoming?.find((m) => m.id === meetingId) ?? worldData?.races?.open?.find((r) => r.id === meetingId))?.mine].filter(Boolean),
   live: () => cloudApi(`/api/league/live?meeting=${encodeURIComponent(meetingId)}`, { token: tokenStore.get() }),
   order: (key, inputs) => cloudApi("/api/league/live/order", { method: "POST", token: tokenStore.get(), body: { meeting: meetingId, inputs } }),
   after: () => { worldAsked = 0; worldCall("/api/world").catch(() => {}); },

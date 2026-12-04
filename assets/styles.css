@@ -2301,3 +2301,12 @@ button.busy { opacity: 0.75; cursor: progress; }
   .runner-name, .runner-stable, .runner em, .runner small { overflow-wrap: break-word; word-break: normal; hyphens: none; }
   .runner-odds { justify-self: start; text-align: left; }
 }
+
+/* ---- 0.89: the races the players make for themselves ---- */
+.race-create-title { margin: var(--space-4) 0 var(--space-2); font-size: var(--step-0); color: var(--cream); }
+.race-create label { flex: 1 1 12rem; min-width: 0; }
+.race-create input, .race-create select { width: 100%; min-width: 0; }
+.race-create button { min-height: 44px; flex: 1 1 100%; }
+.race-runners { margin-top: 0.15rem; }
+.race-join input[type="password"] { min-width: 0; flex: 1 1 9rem; }
+.league-meeting.race h4 { color: var(--cream); }
