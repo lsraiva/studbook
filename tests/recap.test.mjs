@@ -55,5 +55,23 @@ ok("three hours away is said as hours", awayText(recap.awayMs) === "3 horas" && 
   ok("a falling balance is negative, and no races means no star", r.balance === -40 && r.star === null && r.starts === 0);
 }
 
+// the League (R10-33): its races are told, and a recap is owed for them even when the stable's own clock stood still
+{
+  const horses = [{ id: "a", name: "Ravvale", starts: 0, wins: 0, places: 0, earnings: 0, retired: false, age: 4 }];
+  const lg = (stud, prize, starts) => ({ stud, prize, horses: [{ id: "a", name: "Ravvale", starts }] });
+  const prev = { at: 0, clock: 4, per: 4, guineas: 100, horses, online: true, league: lg(4700, 0, 0) };
+  const still = computeRecap(prev, { ...prev, at: 4e6, league: lg(4703, 53, 1) });
+  ok("a race in the League is a recap even with no meeting of the stable run", still !== null && still.meetings === 0 && still.league.starts === 1 && still.league.prizes === 53 && still.league.balance === 3 && still.league.runners[0].name === "Ravvale", JSON.stringify(still?.league));
+  ok("nothing in the League and nothing in the stable: still no recap", computeRecap(prev, { ...prev, at: 4e6 }) === null);
+  const both = computeRecap(prev, { ...prev, at: 4e6, clock: 6, league: lg(4650, 0, 0) });
+  ok("a balance in the token that moved is told even with no race", both.league && both.league.starts === 0 && both.league.balance === -50);
+  ok("with no League to look at there is nothing said of it", computeRecap({ ...prev, league: null }, { ...prev, at: 4e6, clock: 6, league: null }).league === null);
+  ok("a horse registered meanwhile counts from its first start", computeRecap({ ...prev, league: { stud: 0, prize: 0, horses: [] } }, { ...prev, at: 4e6, league: lg(10, 0, 2) }).league.starts === 2);
+  ok("an online stable is known to stop its clock, an offline one is not", both.paused === true && computeRecap({ ...prev, online: false }, { ...prev, online: false, at: 4e6, clock: 6 }).paused === false);
+  const w = { balance: 4753, books: [{ kind: "entry", amount: -50 }, { kind: "prize", amount: 53 }], registered: [{ horseId: "a", horse: "Ravvale" }], career: { a: { starts: 1 } } };
+  const snap = snapshotOf({ season: 1, round: 2, stable: { guineas: 5 }, horses: [], room: { id: "r" } }, w);
+  ok("the snapshot keeps the League's balance, prizes and starts", snap.league.stud === 4753 && snap.league.prize === 53 && snap.league.horses[0].starts === 1 && snap.online === true && snapshotOf({ horses: [] }).league === null);
+}
+
 console.log(bad ? `\n${bad} recap case(s) failed.` : "\nrecap cases passed.");
 process.exit(bad ? 1 : 0);

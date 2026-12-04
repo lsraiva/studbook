@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.91.0";
-import { paintCoat } from "./coat-portrait.js?v=0.91.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.91.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.91.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.92.0";
+import { paintCoat } from "./coat-portrait.js?v=0.92.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.92.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.92.0";
 
 import {
   applyAction,
@@ -1322,7 +1322,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.91.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.92.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2924,7 +2924,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.91.0");
+      module ??= await import("./registry-card.js?v=0.92.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2987,10 +2987,12 @@ let recapChecked = false;
 let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
+  // where there is a League, wait for it: its races are part of what happened (R10-33)
+  if (v.world && v.cloud && !worldData) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.91.0");
+  recapModule ??= import("./recap.js?v=0.92.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
-    const now = snapshotOf(v);
+    const now = snapshotOf(v, v.world && v.cloud ? worldData : null);
     if (!recapChecked) {
       recapChecked = true;
       let prev = null;
@@ -3190,6 +3192,7 @@ async function worldCall(path, body) {
   if (change && CLOUD()) { try { socket?.send?.(JSON.stringify({ type: "join" })); } catch { /* the next frame will tell */ } }
   worldData = out.world;
   renderWorld(change);
+  if (view) recapTick(view);
   return out.world;
 }
 function worldTick(v) {
@@ -4311,7 +4314,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.91.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.92.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
@@ -5473,11 +5476,35 @@ document.addEventListener("click", (event) => {
 });
 for (const tab of document.querySelectorAll(".tab")) tab.classList.toggle("phone-main", PHONE_MAIN.includes(tab.dataset.screen));
 
+/** The digit shortcuts can be switched off (R10-40, WCAG 2.1.4): a one-key shortcut gets in the way of voice and switch input. */
+const KEYS_KEY = "studbook:keys";
+let keysOn = readStore(KEYS_KEY) !== "off";
+function paintKeys() {
+  const tabs = [...document.querySelectorAll(".tab")];
+  for (const tab of tabs) { if (keysOn) tab.setAttribute("aria-keyshortcuts", String(tabs.indexOf(tab) + 1)); else tab.removeAttribute("aria-keyshortcuts"); }
+  const button = el("keys");
+  if (button) { button.textContent = `atalhos 1–9: ${keysOn ? "ligados" : "desligados"}`; button.setAttribute("aria-pressed", String(keysOn)); button.title = "As teclas de 1 a 9 trocam de tela. Desligue se elas atrapalham."; }
+}
+el("keys")?.addEventListener("click", () => { keysOn = !keysOn; writeStore(KEYS_KEY, keysOn ? "on" : "off"); paintKeys(); toast(keysOn ? "Atalhos de 1 a 9 ligados." : "Atalhos de 1 a 9 desligados."); });
+paintKeys();
+
+/**
+ * Why a button is disabled (R10-39). The reason was only in `title`, which a finger never sees.
+ * On a touch screen a disabled button lets the tap through (styles.css), and the tap is answered
+ * here with the reason. With a mouse the tooltip stays as it was.
+ */
+document.addEventListener("click", (event) => {
+  if (event.target.closest?.("button:not([disabled]), a, input, select, textarea, label")) return;
+  const { clientX: x, clientY: y } = event;
+  for (const button of document.querySelectorAll("button[disabled][title]")) {
+    const box = button.getBoundingClientRect();
+    if (!box.width || x < box.left || x > box.right || y < box.top || y > box.bottom) continue;
+    if (button.title.trim()) toast(button.title.trim());
+    return;
+  }
+});
+
 for (const tab of document.querySelectorAll(".tab")) {
-  tab.setAttribute(
-    "aria-keyshortcuts",
-    String([...document.querySelectorAll(".tab")].indexOf(tab) + 1),
-  );
   tab.addEventListener("click", () => {
     showScreen(tab.dataset.screen);
     draw();
@@ -5489,7 +5516,7 @@ window.addEventListener("keydown", (event) => {
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   // typing a digit into a field (a stable name, a 6-digit code, a price) is typing, not a shortcut
   const field = event.target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])");
-  if (field || event.isComposing) return;
+  if (field || event.isComposing || !keysOn) return;
   const index = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].indexOf(event.key);
   if (index < 0 || index >= SCREENS.length) return;
   const box = el("reveal");
