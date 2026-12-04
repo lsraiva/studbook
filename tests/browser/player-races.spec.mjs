@@ -45,8 +45,12 @@ test('a player makes a closed race with a fee, another joins with the password, 
   const balance = () => panel.locator('#world-balance').innerText();
   const before = await balance();
   // every setting the owner asked for is on the form
-  for (const name of ['horse', 'going', 'cls', 'min', 'max', 'kind', 'fee', 'room', 'pass', 'minutes']) await expect(form.locator(`[name="${name}"]`)).toBeVisible();
+  for (const name of ['horse', 'going', 'cls', 'min', 'max', 'kind', 'fee', 'prize', 'room', 'pass', 'minutes']) await expect(form.locator(`[name="${name}"]`)).toBeVisible();
   await expect(form.locator('[name="going"] option')).toHaveCount(7);
+  // how the purse is divided is its maker's choice (0.90): all to the winner unless she says otherwise
+  await expect(form.locator('[name="prize"] option')).toHaveCount(4);
+  await expect(form.locator('[name="prize"]')).toHaveValue('all');
+  await expect(form.locator('[name="prize"] option').nth(1)).toHaveText('70 / 30 · dois primeiros');
   // a setting the rules refuse comes back in Portuguese and nothing is made
   await form.locator('[name="min"]').fill('5');
   await form.locator('[name="max"]').fill('3');
@@ -60,6 +64,7 @@ test('a player makes a closed race with a fee, another joins with the password, 
   await form.locator('[name="max"]').fill('4');
   await form.locator('[name="kind"]').selectOption('fee');
   await form.locator('[name="fee"]').fill('100');
+  await form.locator('[name="prize"]').selectOption('two');
   await form.locator('[name="room"]').selectOption('closed');
   await form.locator('[name="pass"]').fill('galope');
   await form.locator('[name="minutes"]').selectOption('30');
@@ -68,6 +73,7 @@ test('a player makes a closed race with a fee, another joins with the password, 
   await page.waitForTimeout(6000);
   await expect(form.locator('[name="going"]')).toHaveValue('classic');
   await expect(form.locator('[name="pass"]')).toHaveValue('galope');
+  await expect(form.locator('[name="prize"]')).toHaveValue('two');
   // it spends, so it asks twice
   const submit = form.locator('button[type="submit"]');
   await submit.click();
@@ -79,7 +85,7 @@ test('a player makes a closed race with a fee, another joins with the password, 
   await expect(card).toContainText('Clássico · 2.000 m · qualquer classe');
   await expect(card).toContainText('(você)');
   await expect(card).toContainText('1 de 4 inscritos, mínimo de 2');
-  await expect(card).toContainText('inscrição de 100 $STUD');
+  await expect(card).toContainText('inscrição de 100 $STUD · prêmio 70 / 30 para os dois primeiros');
   await expect(card).toContainText('fechada, com senha');
   await expect(card.locator('[data-league-ride]')).toHaveText('Aguardar a largada e montar');
   await expect(card.locator('[data-race-cancel]')).toBeVisible();
@@ -100,6 +106,7 @@ test('a player makes a closed race with a fee, another joins with the password, 
   await expect(join).toBeVisible({ timeout: 60000 });
   await expect(theirs).not.toContainText('(você)');
   await expect(join.locator('button')).toHaveText('Entrar · 100 $STUD');
+  await expect(theirs).toContainText('prêmio 70 / 30 para os dois primeiros'); // whoever joins is told before paying
   const riderBalance = await rider.locator('#world-balance').innerText();
   await join.locator('[name="pass"]').fill('trote');
   await join.locator('button').click();

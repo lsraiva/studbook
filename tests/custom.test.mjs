@@ -23,7 +23,7 @@ function start() {
   }
   return w;
 }
-const base = { userId: "ana", horseId: "a1", value: V, going: "mile", cls: "C", min: 2, max: 4, fee: 0, open: true, minutes: 10, now: T0, salt: "s" };
+const base = { userId: "ana", horseId: "a1", value: V, going: "mile", cls: "C", min: 2, max: 4, fee: 0, prize: "four", open: true, minutes: 10, now: T0, salt: "s" };
 const order = (...rows) => rows.map(([horseId, userId, name]) => ({ horseId, userId, name }));
 
 /* ---------- creating ---------- */
@@ -115,6 +115,39 @@ const order = (...rows) => rows.map(([horseId, userId, name]) => ({ horseId, use
   const d0 = { ...duel.balances };
   duel = Custom.settle(Custom.post(duel, "P1"), "P1", { order: order(["a1", "ana", "Alfa"], ["b1", "bia", "Beta"]), now: T0 });
   ok("in a race of two the winner takes 75% of the purse and the other 25%", duel.balances.ana === d0.ana + 240 && duel.balances.bia === d0.bia + 80 && World.audit(duel).ok);
+  // the purse divided as its maker chose (0.90)
+  const run = (prize, n) => {
+    let r = Custom.create(start(), { ...base, fee: 100, ...(prize === undefined ? { prize: undefined } : { prize }) });
+    r = Custom.join(r, { userId: "bia", raceId: "P1", horseId: "b1", value: V, now: T0 });
+    if (n === 3) r = Custom.join(r, { userId: "cid", raceId: "P1", horseId: "c1", value: V, now: T0 });
+    const b0 = { ...r.balances };
+    r = Custom.settle(Custom.post(r, "P1"), "P1", { order: n === 3 ? order(["a1", "ana", "Alfa"], ["b1", "bia", "Beta"], ["c1", "cid", "Gama"]) : order(["a1", "ana", "Alfa"], ["b1", "bia", "Beta"]), now: T0 });
+    return { won: [r.balances.ana - b0.ana, r.balances.bia - b0.bia, r.balances.cid - b0.cid], audit: World.audit(r).ok, race: r.custom.races[0] };
+  };
+  const all2 = run("all", 2);
+  ok("winner takes all: in a race of two at 100 the winner has the whole purse of 160 and the other nothing", all2.won[0] === 160 && all2.won[1] === 0 && all2.audit, JSON.stringify(all2.won));
+  ok("winner takes all is what a race has when nothing is chosen", run(undefined, 2).won[0] === 160 && Custom.PRIZE_DEFAULT === "all");
+  const all3 = run("all", 3);
+  ok("winner takes all with three: 240 to the winner", all3.won[0] === 240 && all3.won[1] === 0 && all3.won[2] === 0 && all3.audit);
+  const two3 = run("two", 3);
+  ok("the first two: 70% and 30%", two3.won[0] === 168 && two3.won[1] === 72 && two3.won[2] === 0 && two3.audit, JSON.stringify(two3.won));
+  const three3 = run("three", 3);
+  ok("the first three: 60%, 30% and 10%", three3.won[0] === 144 && three3.won[1] === 72 && three3.won[2] === 24 && three3.audit, JSON.stringify(three3.won));
+  const three2 = run("three", 2);
+  ok("three places and two horses: the winner takes the share nobody ran for", three2.won[0] === 112 && three2.won[1] === 48 && three2.audit, JSON.stringify(three2.won));
+  ok("a way of dividing that is not offered is refused", refused(() => Custom.create(start(), { ...base, fee: 100, prize: "mine" }), "prize") && refused(() => Custom.create(start(), { ...base, prize: "__proto__" }), "prize"));
+  ok("every way offered adds up to the whole purse", Object.values(Custom.PRIZES).every((shares) => Math.abs(shares.reduce((n, x) => n + x, 0) - 1) < 1e-9));
+  {
+    // a race made before the choice existed is still divided among the first four
+    let old = Custom.create(start(), { ...base, fee: 100 });
+    old = Custom.join(old, { userId: "bia", raceId: "P1", horseId: "b1", value: V, now: T0 });
+    delete old.custom.races[0].prize;
+    const b0 = { ...old.balances };
+    ok("an older race, with no choice kept, is shown as the first four", Custom.view(old, "ana").open[0].prize === "four");
+    old = Custom.settle(Custom.post(old, "P1"), "P1", { order: order(["a1", "ana", "Alfa"], ["b1", "bia", "Beta"]), now: T0 });
+    ok("...and paid as it was promised: 120 and 40", old.balances.ana - b0.ana === 120 && old.balances.bia - b0.bia === 40);
+  }
+  ok("a player is told how each race divides its purse, and the ways on offer", Custom.view(Custom.create(start(), { ...base, fee: 100, prize: "two" }), "bia").open[0].prize === "two" && Object.keys(Custom.view(start(), "ana").rules.prizes).join() === "all,two,three,four" && Custom.view(start(), "ana").rules.prizeDefault === "all");
 }
 
 /* ---------- a friendly race ---------- */
@@ -200,10 +233,10 @@ const order = (...rows) => rows.map(([horseId, userId, name]) => ({ horseId, use
     const burnedBefore = (await api("/api/metrics")).json.world.burned;
     ok("server: a player is sent the rules a race may have", (await worldOf(ana)).races.rules.goings.length === 7 && (await worldOf(ana)).races.open.length === 0);
     // a race for any class, closed, with a fee, off in three of the server's short minutes
-    const made = await api("/api/world/race/create", { method: "POST", token: ana.token, body: { horseId: ana.horse.id, going: "mile", class: "any", min: 2, max: 3, fee: 100, open: false, pass: "galope", minutes: 3 } });
+    const made = await api("/api/world/race/create", { method: "POST", token: ana.token, body: { horseId: ana.horse.id, going: "mile", class: "any", min: 2, max: 3, fee: 100, prize: "all", open: false, pass: "galope", minutes: 3 } });
     ok("server: a player makes a race", made.status === 200 && made.json.world.races.open.length === 1 && made.json.world.races.open[0].creator === true && made.json.world.balance === before.ana - 100, JSON.stringify(made.json.error ?? made.json.world?.races?.open?.[0]));
     const raceId = made.json.world.races.open[0].id;
-    ok("server: a wrong setting is refused and says why", (await api("/api/world/race/create", { method: "POST", token: cid.token, body: { horseId: cid.horse.id, going: "mile", class: "any", min: 9, max: 3, fee: 0, open: true, minutes: 3 } })).json.code === "runners");
+    ok("server: a wrong setting is refused and says why", (await api("/api/world/race/create", { method: "POST", token: cid.token, body: { horseId: cid.horse.id, going: "mile", class: "any", min: 9, max: 3, fee: 0, open: true, minutes: 3 } })).json.code === "runners" && (await api("/api/world/race/create", { method: "POST", token: cid.token, body: { horseId: cid.horse.id, going: "mile", class: "any", min: 2, max: 3, fee: 50, prize: "half", open: true, minutes: 3 } })).json.code === "prize");
     const seen = (await worldOf(bia)).races.open[0];
     ok("server: another player sees it, closed, with its fee, and nobody's account or password", seen.id === raceId && seen.open === false && seen.fee === 100 && seen.creator === false && !JSON.stringify(seen).includes("galope") && !JSON.stringify(seen).includes(ana.id));
     ok("server: the wrong password does not get in, and charges nothing", (await api("/api/world/race/join", { method: "POST", token: bia.token, body: { raceId, horseId: bia.horse.id, pass: "trote" } })).json.code === "pass" && (await worldOf(bia)).balance === before.bia);
@@ -226,7 +259,7 @@ const order = (...rows) => rows.map(([horseId, userId, name]) => ({ horseId, use
     ok("server: the race is settled from the race that was ridden", Boolean(done) && done.state === "run" && done.result.order.length === 2 && done.result.purse === 160, JSON.stringify(done?.result));
     const after = { ana: w.balance, bia: (await worldOf(bia)).balance };
     const prizeOf = (mine) => done.result.order.find((r) => r.mine === mine).prize;
-    ok("server: each balance is the fee out and the prize in, 120 to the winner and 40 to the other", after.ana === before.ana - 100 + prizeOf(true) && after.ana + after.bia === before.ana + before.bia - 40 && [120, 40].includes(prizeOf(true)), `${before.ana}→${after.ana} ${before.bia}→${after.bia}`);
+    ok("server: each balance is the fee out and the prize in, the whole purse of 160 to the winner and nothing to the other", after.ana === before.ana - 100 + prizeOf(true) && after.ana + after.bia === before.ana + before.bia - 40 && [160, 0].includes(prizeOf(true)) && prizeOf(true) + prizeOf(false) === 160 && seen.prize === "all", `${before.ana}→${after.ana} ${before.bia}→${after.bia}`);
     ok("server: it counted as a start of each horse's career", w.career[ana.horse.id].starts === 1 && (await worldOf(bia)).career[bia.horse.id].starts === 1);
     ok("server: it scored no points and left no trophy", !w.league.table.length && !w.league.trophies.mine.length);
     const metrics = (await api("/api/metrics")).json.world;

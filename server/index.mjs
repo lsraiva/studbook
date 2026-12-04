@@ -1742,7 +1742,7 @@ const server = createServer(async (req, res) => {
         await syncLeagueHorses(now);
         const mine = { userId: user.id, horseId: horse.id, value: horse.value, now, left: careerOf(horse, horse.id).left, away: Boolean(horse.away) };
         if (what === "race/create") {
-          await worldChange((w) => Custom.create(w, { ...mine, going: String(body.going ?? ""), cls: String(body.class ?? Custom.ANY), min: Number(body.min), max: Number(body.max), fee: Number(body.fee ?? 0), open: body.open !== false, pass: String(body.pass ?? ""), minutes: Number(body.minutes), salt: randomBytes(8).toString("hex"), minuteMs: RACE_MINUTE_MS, closeBefore: RACE_CLOSE_MS }));
+          await worldChange((w) => Custom.create(w, { ...mine, going: String(body.going ?? ""), cls: String(body.class ?? Custom.ANY), min: Number(body.min), max: Number(body.max), fee: Number(body.fee ?? 0), prize: String(body.prize ?? Custom.PRIZE_DEFAULT), open: body.open !== false, pass: String(body.pass ?? ""), minutes: Number(body.minutes), salt: randomBytes(8).toString("hex"), minuteMs: RACE_MINUTE_MS, closeBefore: RACE_CLOSE_MS }));
         } else {
           await worldChange((w) => Custom.join(w, { ...mine, raceId: String(body.raceId ?? ""), pass: String(body.pass ?? "") }));
         }

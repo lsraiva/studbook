@@ -833,6 +833,7 @@ const ERROR_MAP = new Map(Object.entries({
   "no such race": "Essa corrida não existe mais.",
   "choose one of the League's courses": "Escolha uma das pistas da Liga.",
   "choose a class, or any class": "Escolha uma classe, ou qualquer classe.",
+  "choose how the purse is divided from the ways offered": "Escolha a divisão do prêmio entre as oferecidas.",
   "choose when the race is off from the times offered": "Escolha o horário da largada entre os oferecidos.",
   "a password has from 3 to 32 characters": "A senha tem de 3 a 32 caracteres.",
   "you already have a race open: wait for it to be run, or cancel it": "Você já tem uma corrida aberta: espere ela ser corrida ou cancele.",
