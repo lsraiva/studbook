@@ -377,7 +377,9 @@
 
       /* arrival: panels and cards rise a few pixels, in order, once */
       @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-      .panel, .lot, .going, .advice { animation: rise var(--dur-3) var(--ease) both; }
+      /* (cards rise when a screen is arrived at; rebuilt by a redraw, they are simply there: a card that
+         faded in again at every redraw made the page blink) */
+      .panel, body.arriving .lot, body.arriving .going, body.arriving .advice { animation: rise var(--dur-3) var(--ease) both; }
       .panel:nth-of-type(2) { animation-delay: 40ms; }
       .panel:nth-of-type(3) { animation-delay: 80ms; }
       .panel:nth-of-type(4) { animation-delay: 120ms; }
