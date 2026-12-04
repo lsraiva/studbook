@@ -830,6 +830,21 @@ export function translate(value) {
 }
 
 const ERROR_MAP = new Map(Object.entries({
+  "no such race": "Essa corrida não existe mais.",
+  "choose one of the League's courses": "Escolha uma das pistas da Liga.",
+  "choose a class, or any class": "Escolha uma classe, ou qualquer classe.",
+  "choose when the race is off from the times offered": "Escolha o horário da largada entre os oferecidos.",
+  "a password has from 3 to 32 characters": "A senha tem de 3 a 32 caracteres.",
+  "you already have a race open: wait for it to be run, or cancel it": "Você já tem uma corrida aberta: espere ela ser corrida ou cancele.",
+  "that horse is leased out: it cannot run in a race of yours": "Esse cavalo está arrendado: não pode correr numa corrida sua.",
+  "that horse is already entered in a race": "Esse cavalo já está inscrito em uma corrida.",
+  "entries for that race are closed": "As inscrições dessa corrida estão encerradas.",
+  "you already have a horse in that race": "Você já tem um cavalo nessa corrida.",
+  "that race is full": "Essa corrida está lotada.",
+  "that is not the password of this race": "Essa não é a senha desta corrida.",
+  "you created this race: cancel it to leave it": "Você criou esta corrida: para sair, cancele.",
+  "you have no horse in that race": "Você não tem cavalo nessa corrida.",
+  "only who created a race cancels it": "Só quem criou a corrida pode cancelar.",
   "the current password is wrong": "A senha atual não confere.",
   "the new password is the same as the current one": "A senha nova é igual à atual.",
   "too many wrong passwords: wait a few minutes": "Muitas senhas erradas: espere alguns minutos.",
@@ -949,6 +964,12 @@ export function translateError(message) {
   if (klass) return `Essa reunião é para cavalos da classe ${klass[1]}.`;
   if (/^that is not a valid address/i.test(message)) return "Endereço de carteira inválido.";
   if (/^the chain relayer is not wired yet/i.test(message)) return "O relayer da rede ainda não está conectado.";
+  const raceClass = message.match(/^that race is for class ([ABC]) horses$/);
+  if (raceClass) return `Essa corrida é para cavalos da classe ${raceClass[1]}.`;
+  const raceSize = message.match(/^a race takes from (\d+) to (\d+) horses, and its minimum is not above its maximum$/);
+  if (raceSize) return `Uma corrida tem de ${raceSize[1]} a ${raceSize[2]} cavalos, e o mínimo não pode passar do máximo.`;
+  const raceFee = message.match(/^an entry fee is between (\d+) and (\d+) \$STUD, or the race is friendly$/);
+  if (raceFee) return `A inscrição fica entre ${raceFee[1]} e ${raceFee[2]} $STUD; sem inscrição, a corrida é amistosa.`;
   const cal = message.match(/^Your room is at season (\d+), meeting (\d+); that room is at season (\d+), meeting (\d+)\./);
   if (cal) {
     const [mine, theirs] = [[Number(cal[1]), Number(cal[2])], [Number(cal[3]), Number(cal[4])]];

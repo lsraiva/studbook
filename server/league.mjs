@@ -169,6 +169,8 @@ export function enter(world, { userId, horseId, value, meetingId, now, left = nu
   if (league(world).meetings.some((m) => sameSlot(m) && m.entries.some((e) => e.userId === userId))) refuse("one horse per stable in a meeting", "one");
   if (meeting.entries.length >= MAX_ENTRIES) refuse("that meeting is full", "full");
   if (league(world).meetings.some((m) => (m.state === "open" || m.state === "posted") && m.entries.some((e) => e.horseId === horseId))) refuse("that horse is already entered in a meeting", "entered");
+  // ...nor in a race the players made for themselves (server/custom.mjs)
+  if ((world.custom?.races ?? []).some((r) => (r.state === "open" || r.state === "posted") && r.entries.some((e) => e.horseId === horseId))) refuse("that horse is already entered in a race", "entered");
   const next = structuredClone(world);
   let parts = null;
   if (leased) {

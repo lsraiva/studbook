@@ -40,6 +40,8 @@ test('with a horse entered in a League meeting that is near, no screen is rebuil
   await page.locator('[data-league-ride]').first().waitFor({ timeout: 60000 });
   for (const screen of ['league', 'racing', 'yard', 'haras', 'ledger']) {
     await page.evaluate((s) => { location.hash = s; }, screen);
+    // the screen has really been arrived at (under load the cross-fade to it can start late), and its own animation is over
+    await page.waitForFunction((s) => document.body.dataset.screen === s && !document.body.classList.contains('arriving'), screen, { timeout: 20000 });
     await page.waitForTimeout(1500);
     const out = await page.evaluate(() => new Promise((resolve) => {
       const counts = new Map(); let anim = 0; let panel = 0; let idle = 0;
@@ -48,9 +50,9 @@ test('with a horse entered in a League meeting that is near, no screen is rebuil
       const key = (n) => { let e = n.nodeType === 1 ? n : n.parentElement; while (e && !e.id) e = e.parentElement; return e ? '#' + e.id : '?'; };
       const mo = new MutationObserver((list) => { for (const m of list) { if (m.type !== 'childList' || !(m.addedNodes.length || m.removedNodes.length)) continue; if (m.target.nodeType === 1 && m.target.classList.contains('countdown')) continue; if (m.target.id === 'world' && m.addedNodes.length) { panel += 1; const now = shown(); if (now === last) idle += 1; last = now; } const k = key(m.target); counts.set(k, (counts.get(k) ?? 0) + m.addedNodes.length + m.removedNodes.length); } });
       mo.observe(document.body, { childList: true, subtree: true });
-      const onAnim = () => { anim += 1; };
+      const names = []; const onAnim = (e) => { anim += 1; const t = e.target; names.push(`${e.animationName}${e.pseudoElement ?? ''} on ${t.tagName?.toLowerCase()}${t.id ? '#' + t.id : ''}.${String(t.className).replace(/ /g, '.')} in #${t.parentElement?.closest('[id]')?.id ?? ''}`); };
       document.addEventListener('animationstart', onAnim, true);
-      setTimeout(() => { mo.disconnect(); document.removeEventListener('animationstart', onAnim, true); resolve({ anim, panel, idle, counts: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 14) }); }, 16000);
+      setTimeout(() => { mo.disconnect(); document.removeEventListener('animationstart', onAnim, true); resolve({ names, anim, panel, idle, counts: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 14) }); }, 16000);
     }));
     // The League's panel may be drawn again when something in it really changes (a meeting closes its
     // entries, goes to the post, a new one joins the card). What it may not do is be drawn again with
@@ -59,7 +61,7 @@ test('with a horse entered in a League meeting that is near, no screen is rebuil
     // own field, swapped for its sharper odds (it has no id above it, hence '?').
     expect(out.idle, `on ${screen} the League panel was drawn ${out.panel} times, ${out.idle} of them with nothing changed`).toBe(0);
     expect(out.counts.filter(([where]) => !['?', '#paddock', '#world'].includes(where)), `rebuilt on ${screen}`).toEqual([]);
-    expect(out.anim, `animations on ${screen}`).toBe(0);
+    expect(out.names, `animations on ${screen}`).toEqual([]);
   }
   // and the clock was moving all the while: the countdown is kept by its own ticker
   await page.evaluate(() => { location.hash = 'league'; });
@@ -78,20 +80,22 @@ test('while the odds of a causal race are worked out, only the field is redrawn'
   let sawPending = false;
   for (const screen of ['racing', 'yard', 'racing']) {
     await page.evaluate((s) => { location.hash = s; }, screen);
-    await page.waitForTimeout(1000); // the arrival's own animation is over
+    // the screen has really been arrived at (under load the cross-fade to it can start late), and its own animation is over
+    await page.waitForFunction((s) => document.body.dataset.screen === s && !document.body.classList.contains('arriving'), screen, { timeout: 20000 });
+    await page.waitForTimeout(1000);
     sawPending ||= await page.locator('#odds-pending').count() > 0;
     const out = await page.evaluate(() => new Promise((resolve) => {
       const counts = new Map(); let anim = 0;
       const key = (n) => { let e = n.nodeType === 1 ? n : n.parentElement; while (e && !e.id) e = e.parentElement; return e ? '#' + e.id : '?'; };
       const mo = new MutationObserver((list) => { for (const m of list) { if (m.type !== 'childList' || !(m.addedNodes.length || m.removedNodes.length)) continue; if (m.target.nodeType === 1 && m.target.classList.contains('countdown')) continue; const k = key(m.target); counts.set(k, (counts.get(k) ?? 0) + m.addedNodes.length + m.removedNodes.length); } });
       mo.observe(document.body, { childList: true, subtree: true });
-      const onAnim = () => { anim += 1; };
+      const names = []; const onAnim = (e) => { anim += 1; const t = e.target; names.push(`${e.animationName}${e.pseudoElement ?? ''} on ${t.tagName?.toLowerCase()}${t.id ? '#' + t.id : ''}.${String(t.className).replace(/ /g, '.')} in #${t.parentElement?.closest('[id]')?.id ?? ''}`); };
       document.addEventListener('animationstart', onAnim, true);
-      setTimeout(() => { mo.disconnect(); document.removeEventListener('animationstart', onAnim, true); resolve({ anim, pending: Boolean(document.querySelector('#odds-pending')), counts: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10) }); }, 12000);
+      setTimeout(() => { mo.disconnect(); document.removeEventListener('animationstart', onAnim, true); resolve({ names, anim, pending: Boolean(document.querySelector('#odds-pending')), counts: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10) }); }, 12000);
     }));
     // nothing with a name of its own is rebuilt: at most the field itself, swapped for its sharper odds
     expect(out.counts.filter(([where]) => where !== '?' && where !== '#paddock'), `rebuilt on ${screen}`).toEqual([]);
-    expect(out.anim, `animations on ${screen}`).toBe(0);
+    expect(out.names, `animations on ${screen}`).toEqual([]);
   }
   // the odds did arrive: the field shows a price for every runner and the note is gone
   await expect(page.locator('#odds-pending')).toHaveCount(0, { timeout: 30000 });
