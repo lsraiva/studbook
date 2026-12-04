@@ -42,19 +42,22 @@ test('with a horse entered in a League meeting that is near, no screen is rebuil
     await page.evaluate((s) => { location.hash = s; }, screen);
     await page.waitForTimeout(1500);
     const out = await page.evaluate(() => new Promise((resolve) => {
-      const counts = new Map(); let anim = 0; let panel = 0;
+      const counts = new Map(); let anim = 0; let panel = 0; let idle = 0;
+      const shown = () => (document.getElementById('world')?.innerHTML ?? '').replace(/<span class="countdown[^>]*>[^<]*<\/span>/g, '');
+      let last = shown();
       const key = (n) => { let e = n.nodeType === 1 ? n : n.parentElement; while (e && !e.id) e = e.parentElement; return e ? '#' + e.id : '?'; };
-      const mo = new MutationObserver((list) => { for (const m of list) { if (m.type !== 'childList' || !(m.addedNodes.length || m.removedNodes.length)) continue; if (m.target.nodeType === 1 && m.target.classList.contains('countdown')) continue; if (m.target.id === 'world' && m.addedNodes.length) panel += 1; const k = key(m.target); counts.set(k, (counts.get(k) ?? 0) + m.addedNodes.length + m.removedNodes.length); } });
+      const mo = new MutationObserver((list) => { for (const m of list) { if (m.type !== 'childList' || !(m.addedNodes.length || m.removedNodes.length)) continue; if (m.target.nodeType === 1 && m.target.classList.contains('countdown')) continue; if (m.target.id === 'world' && m.addedNodes.length) { panel += 1; const now = shown(); if (now === last) idle += 1; last = now; } const k = key(m.target); counts.set(k, (counts.get(k) ?? 0) + m.addedNodes.length + m.removedNodes.length); } });
       mo.observe(document.body, { childList: true, subtree: true });
       const onAnim = () => { anim += 1; };
       document.addEventListener('animationstart', onAnim, true);
-      setTimeout(() => { mo.disconnect(); document.removeEventListener('animationstart', onAnim, true); resolve({ anim, panel, counts: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 14) }); }, 16000);
+      setTimeout(() => { mo.disconnect(); document.removeEventListener('animationstart', onAnim, true); resolve({ anim, panel, idle, counts: [...counts].sort((a, b) => b[1] - a[1]).slice(0, 14) }); }, 16000);
     }));
-    // The League's panel may be drawn once in the window when something in it really changes (a meeting
-    // closes its entries, goes to the post, a new one joins the card). Before 0.88 it was drawn at every
-    // look at the server, three or four times in these sixteen seconds. Nothing else is rebuilt, but for
-    // the room's own field, swapped for its sharper odds (it has no id above it, hence '?').
-    expect(out.panel, `League panel drawn ${out.panel} times on ${screen}`).toBeLessThanOrEqual(1);
+    // The League's panel may be drawn again when something in it really changes (a meeting closes its
+    // entries, goes to the post, a new one joins the card). What it may not do is be drawn again with
+    // nothing changed but the figures of its clocks: before 0.88 that happened at every look at the
+    // server, three or four times in these sixteen seconds. Nothing else is rebuilt, but for the room's
+    // own field, swapped for its sharper odds (it has no id above it, hence '?').
+    expect(out.idle, `on ${screen} the League panel was drawn ${out.panel} times, ${out.idle} of them with nothing changed`).toBe(0);
     expect(out.counts.filter(([where]) => !['?', '#paddock', '#world'].includes(where)), `rebuilt on ${screen}`).toEqual([]);
     expect(out.anim, `animations on ${screen}`).toBe(0);
   }
