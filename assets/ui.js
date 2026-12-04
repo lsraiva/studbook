@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.89.0";
-import { paintCoat } from "./coat-portrait.js?v=0.89.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.89.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.89.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.90.0";
+import { paintCoat } from "./coat-portrait.js?v=0.90.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.90.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.90.0";
 
 import {
   applyAction,
@@ -1322,7 +1322,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.89.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.90.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2924,7 +2924,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.89.0");
+      module ??= await import("./registry-card.js?v=0.90.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2988,7 +2988,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.89.0");
+  recapModule ??= import("./recap.js?v=0.90.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3241,7 +3241,10 @@ function renderRaces(w) {
   const ready = w.registered.filter((r) => r.active && !r.atFoot && classOfHorse(r.horseId) && w.career?.[r.horseId]?.away);
   const busy = new Set([...l.upcoming.map((m) => m.mine), ...R.open.map((r) => r.mine)].filter(Boolean));
   const free = ready.filter((r) => !busy.has(r.horseId));
-  const kindOf = (r) => (r.fee ? `inscrição de ${stud(r.fee)}` : "amistosa");
+  const PRIZE_NAME = { all: "tudo para o vencedor", two: "dois primeiros", three: "três primeiros", four: "quatro primeiros" };
+  const sharesText = (key) => (rules.prizes?.[key] ?? []).map((x) => nf(Math.round(x * 100))).join(" / ");
+  const prizeText = (key) => (key === "all" ? "prêmio todo para o vencedor" : `prêmio ${sharesText(key)} para os ${PRIZE_NAME[key] ?? key}`);
+  const kindOf = (r) => (r.fee ? `inscrição de ${stud(r.fee)} · ${prizeText(r.prize)}` : "amistosa");
   const classText = (cls) => (cls === rules.any ? "qualquer classe" : `Classe ${cls}`);
   const now = Date.now();
   const card = (r) => {
@@ -3278,6 +3281,7 @@ function renderRaces(w) {
         `<label>Máximo de cavalos <input name="max" type="number" inputmode="numeric" min="${rules.minRunners}" max="${rules.maxRunners}" value="${rules.maxRunners}"></label>` +
         `<label>Tipo <select name="kind"><option value="friendly">amistosa, sem inscrição</option><option value="fee">com inscrição em $STUD</option></select></label>` +
         `<label>Inscrição ($STUD) <input name="fee" type="number" inputmode="numeric" min="${rules.fee.min}" max="${rules.fee.max}" value="50"></label>` +
+        `<label>Prêmio (com inscrição) <select name="prize">${Object.keys(rules.prizes ?? {}).map((k) => `<option value="${esc(k)}"${k === rules.prizeDefault ? " selected" : ""}>${k === "all" ? "tudo para o vencedor" : `${esc(sharesText(k))} · ${esc(PRIZE_NAME[k] ?? k)}`}</option>`).join("")}</select></label>` +
         `<label>Sala <select name="room"><option value="open">aberta a qualquer jogador</option><option value="closed">fechada, com senha</option></select></label>` +
         `<label>Senha <input name="pass" type="text" maxlength="32" placeholder="só para sala fechada" autocomplete="off"></label>` +
         `<label>Largada em <select name="minutes">${rules.minutes.map((m) => `<option value="${m}"${m === 10 ? " selected" : ""}>${nf(m)} minutos</option>`).join("")}</select></label>` +
@@ -3288,7 +3292,7 @@ function renderRaces(w) {
       (r.result?.order ?? []).slice(0, 4).map((row) => `<li class="${row.mine ? "mine" : ""}"><b>${esc(row.name)}</b> <span>${esc(row.stable)}</span> <em>${row.prize ? esc(stud(row.prize)) : "—"}</em></li>`).join("") + `</ol></article>`);
   return `<h3>Corridas de jogadores</h3>` +
     `<p class="world-note">Qualquer jogador monta uma corrida e os outros entram: você escolhe a pista, quem pode correr, o mínimo e o máximo de cavalos, se a sala é aberta ou fechada com senha, e se é amistosa ou com inscrição. Só correm os cavalos dos jogadores; a casa não completa o campo.</p>` +
-    `<p class="world-note">A amistosa não custa nada e não gasta largada da carreira do cavalo. A corrida com inscrição divide as inscrições como a Liga (${nf(rules.split.purse * 100)}% viram prêmio, ${nf(rules.split.burned * 100)}% são queimados, ${nf(rules.split.treasury * 100)}% vão para a tesouraria) e conta como uma largada. Nenhuma das duas pontua na tabela do mês nem dá troféu. Sem o mínimo de cavalos no fechamento das inscrições, a corrida não acontece e toda inscrição volta.</p>` +
+    `<p class="world-note">A amistosa não custa nada e não gasta largada da carreira do cavalo. A corrida com inscrição divide as inscrições como a Liga (${nf(rules.split.purse * 100)}% viram prêmio, ${nf(rules.split.burned * 100)}% são queimados, ${nf(rules.split.treasury * 100)}% vão para a tesouraria) e conta como uma largada. Quem cria escolhe como o prêmio é dividido: tudo para o vencedor, ou entre os dois, três ou quatro primeiros; se correrem menos cavalos do que lugares premiados, o que sobra fica com o vencedor. Nenhuma das duas pontua na tabela do mês nem dá troféu. Sem o mínimo de cavalos no fechamento das inscrições, a corrida não acontece e toda inscrição volta.</p>` +
     `<div class="league-card races-open" id="races-open">${R.open.map(card).join("") || `<p class="hint" id="races-empty">Nenhuma corrida de jogador aberta agora.</p>`}</div>` +
     `<h4 class="race-create-title">Criar uma corrida</h4>` + form +
     (R.last.length ? `<h4 class="race-create-title">Últimas corridas de jogadores</h4><div class="league-results" id="races-last">${R.last.slice(0, 4).map(result).join("")}</div>` : "");
@@ -3635,7 +3639,7 @@ document.addEventListener("submit", (event) => {
     const body = {
       horseId, going: form.going.value,
       class: form.cls.value === "own" ? W?.league?.classes?.[horseId] : form.cls.value,
-      min: Number(form.min.value), max: Number(form.max.value), fee,
+      min: Number(form.min.value), max: Number(form.max.value), fee, prize: form.prize.value,
       open: form.room.value === "open", pass: form.pass.value, minutes: Number(form.minutes.value),
     };
     if (!confirmPay(form.querySelector("button"), `race-create|${JSON.stringify(body)}`, fee, W?.balance ?? 0)) return;
@@ -4200,7 +4204,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.89.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.90.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {

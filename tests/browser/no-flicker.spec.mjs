@@ -40,8 +40,8 @@ test('with a horse entered in a League meeting that is near, no screen is rebuil
   await page.locator('[data-league-ride]').first().waitFor({ timeout: 60000 });
   for (const screen of ['league', 'racing', 'yard', 'haras', 'ledger']) {
     await page.evaluate((s) => { location.hash = s; }, screen);
-    // the screen has really been arrived at (under load the cross-fade to it can start late), and its own animation is over
-    await page.waitForFunction((s) => document.body.dataset.screen === s && !document.body.classList.contains('arriving'), screen, { timeout: 20000 });
+    // the screen has really been arrived at (under load the cross-fade to it, and its panels rising into place, can start late), and every animation of the arrival is over
+    await page.waitForFunction((s) => document.body.dataset.screen === s && !document.body.classList.contains('arriving') && document.getAnimations().every((x) => x.playState === 'finished' || x.effect?.getComputedTiming().iterations === Infinity), screen, { timeout: 20000 });
     await page.waitForTimeout(1500);
     const out = await page.evaluate(() => new Promise((resolve) => {
       const counts = new Map(); let anim = 0; let panel = 0; let idle = 0;
@@ -80,8 +80,8 @@ test('while the odds of a causal race are worked out, only the field is redrawn'
   let sawPending = false;
   for (const screen of ['racing', 'yard', 'racing']) {
     await page.evaluate((s) => { location.hash = s; }, screen);
-    // the screen has really been arrived at (under load the cross-fade to it can start late), and its own animation is over
-    await page.waitForFunction((s) => document.body.dataset.screen === s && !document.body.classList.contains('arriving'), screen, { timeout: 20000 });
+    // the screen has really been arrived at (under load the cross-fade to it, and its panels rising into place, can start late), and every animation of the arrival is over
+    await page.waitForFunction((s) => document.body.dataset.screen === s && !document.body.classList.contains('arriving') && document.getAnimations().every((x) => x.playState === 'finished' || x.effect?.getComputedTiming().iterations === Infinity), screen, { timeout: 20000 });
     await page.waitForTimeout(1000);
     sawPending ||= await page.locator('#odds-pending').count() > 0;
     const out = await page.evaluate(() => new Promise((resolve) => {

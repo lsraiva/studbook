@@ -9,11 +9,13 @@
  *   - how few horses it needs to be run and how many it takes (2 to 8);
  *   - whether it is open to anybody or closed with a password;
  *   - whether it is friendly or has an entry fee in the test token;
+ *   - how the purse of a race with a fee is divided: all to the winner, or among the first two,
+ *     three or four (0.90);
  *   - how many minutes from now it is off.
  *
  * A friendly race moves no token and costs a horse nothing: it does not count as a start of its
  * career. A race with a fee holds every fee until it is run, then divides them as the League does
- * (80% to the purse, 10% burned, 10% to the treasury), pays the purse 50 / 25 / 15 / 10 with the
+ * (80% to the purse, 10% burned, 10% to the treasury), pays the purse as its maker chose, with the
  * winner taking what a short field leaves over, and counts as a start for every horse that ran.
  *
  * What a race made by players never does, whatever its kind: score points for the month's table,
@@ -36,6 +38,11 @@ export const MINUTES = Object.freeze([3, 5, 10, 15, 30, 60]);
 export const CLOSE_BEFORE_MS = 30_000; // entries close this long before the off
 export const KEEP_DONE = 30;
 export const ANY = "any";
+/** How a purse may be divided (0.90). Its maker chooses; the winner takes any share nobody ran for. */
+export const PRIZES = Object.freeze({ all: Object.freeze([1]), two: Object.freeze([0.7, 0.3]), three: Object.freeze([0.6, 0.3, 0.1]), four: PURSE_SPLIT });
+export const PRIZE_DEFAULT = "all";
+/** A race made before the choice existed was divided among the first four. */
+const sharesOf = (race) => PRIZES[race.prize] ?? PRIZES.four;
 
 const racesOf = (world) => world.custom?.races ?? [];
 const live = (race) => race.state === "open" || race.state === "posted";
@@ -64,11 +71,12 @@ function checkHorse(world, { userId, horseId, value, away, left }, race, now) {
 }
 
 /** Set a race up and enter it with one's own horse. */
-export function create(world, { userId, horseId, value, going, cls = ANY, min = MIN_RUNNERS, max = MAX_RUNNERS, fee = 0, open = true, pass = "", minutes = 10, now, away = true, left = null, salt = "", minuteMs = 60_000, closeBefore = CLOSE_BEFORE_MS }) {
+export function create(world, { userId, horseId, value, going, cls = ANY, min = MIN_RUNNERS, max = MAX_RUNNERS, fee = 0, prize = PRIZE_DEFAULT, open = true, pass = "", minutes = 10, now, away = true, left = null, salt = "", minuteMs = 60_000, closeBefore = CLOSE_BEFORE_MS }) {
   if (!GOINGS.includes(going)) refuse("choose one of the League's courses", "going");
   if (cls !== ANY && !CLASSES.includes(cls)) refuse("choose a class, or any class", "class");
   if (!Number.isInteger(min) || !Number.isInteger(max) || min < MIN_RUNNERS || max > MAX_RUNNERS || min > max) refuse(`a race takes from ${MIN_RUNNERS} to ${MAX_RUNNERS} horses, and its minimum is not above its maximum`, "runners");
   if (!Number.isInteger(fee) || fee < 0 || (fee > 0 && (fee < FEE_BAND.min || fee > FEE_BAND.max))) refuse(`an entry fee is between ${FEE_BAND.min} and ${FEE_BAND.max} $STUD, or the race is friendly`, "fee");
+  if (!Object.hasOwn(PRIZES, prize)) refuse("choose how the purse is divided from the ways offered", "prize");
   if (!MINUTES.includes(minutes)) refuse("choose when the race is off from the times offered", "minutes");
   const word = String(pass ?? "");
   if (!open && (word.length < 3 || word.length > 32)) refuse("a password has from 3 to 32 characters", "pass");
@@ -79,7 +87,7 @@ export function create(world, { userId, horseId, value, going, cls = ANY, min = 
   next.custom = { seq: 0, races: [], ...(next.custom ?? {}) };
   next.custom.seq += 1;
   const id = `P${next.custom.seq}`;
-  const race = { id, by: userId, going, class: cls, min, max, fee, open: Boolean(open), ...(open ? {} : { salt: String(salt), lock: lockOf(id, String(salt), word) }), createdAt: now, startsAt, closesAt: startsAt - closeBefore, state: "open", entries: [] };
+  const race = { id, by: userId, going, class: cls, min, max, fee, prize, open: Boolean(open), ...(open ? {} : { salt: String(salt), lock: lockOf(id, String(salt), word) }), createdAt: now, startsAt, closesAt: startsAt - closeBefore, state: "open", entries: [] };
   const stall = checkHorse(next, { userId, horseId, value, away, left }, race, now);
   move(next, userId, "stakes", fee, "entry");
   race.entries.push({ userId, horseId, horseName: stall.horseName, harasId: stall.harasId, paid: fee });
@@ -172,7 +180,8 @@ export function settle(world, raceId, { order, hash = null, now }) {
   move(next, "stakes", "burned", burned, "entry");
   move(next, "stakes", "treasury", treasury, "entry");
   move(next, "stakes", "prizes", purse, "entry", "purse");
-  const prizes = order.map((runner, place) => ({ place: place + 1, horseId: runner.horseId, userId: runner.userId, name: runner.name, amount: place > 0 && PURSE_SPLIT[place] ? Math.floor(purse * PURSE_SPLIT[place]) : 0 }));
+  const shares = sharesOf(mine);
+  const prizes = order.map((runner, place) => ({ place: place + 1, horseId: runner.horseId, userId: runner.userId, name: runner.name, amount: place > 0 && shares[place] ? Math.floor(purse * shares[place]) : 0 }));
   // the winner takes what the others leave: all of a share nobody ran for, and what rounding left
   if (prizes.length) prizes[0].amount = purse - prizes.slice(1).reduce((n, p) => n + p.amount, 0);
   for (const prize of prizes) move(next, "prizes", prize.userId, prize.amount, "purse", "prize");
@@ -209,6 +218,7 @@ export function view(world, userId, { nameOf = () => null } = {}) {
     min: r.min,
     max: r.max,
     fee: r.fee,
+    prize: PRIZES[r.prize] ? r.prize : "four",
     open: r.open,
     startsAt: r.startsAt,
     closesAt: r.closesAt,
@@ -223,6 +233,6 @@ export function view(world, userId, { nameOf = () => null } = {}) {
   return {
     open: all.filter(live).sort((a, b) => a.startsAt - b.startsAt).map(told),
     last: all.filter((r) => !live(r)).slice(-8).reverse().map(told),
-    rules: { minRunners: MIN_RUNNERS, maxRunners: MAX_RUNNERS, fee: FEE_BAND, minutes: MINUTES, goings: GOINGS, classes: CLASSES, any: ANY, split: FEE_SPLIT, purse: PURSE_SPLIT, closeBefore: CLOSE_BEFORE_MS },
+    rules: { minRunners: MIN_RUNNERS, maxRunners: MAX_RUNNERS, fee: FEE_BAND, minutes: MINUTES, goings: GOINGS, classes: CLASSES, any: ANY, split: FEE_SPLIT, purse: PURSE_SPLIT, prizes: PRIZES, prizeDefault: PRIZE_DEFAULT, closeBefore: CLOSE_BEFORE_MS },
   };
 }
