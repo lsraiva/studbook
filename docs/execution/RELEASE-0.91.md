@@ -1,6 +1,6 @@
 # Release 0.91.0 — first steps in the League
 
-State: **not deployed** (branch `feat/guide-20261204`).
+State: **deployed** 2026-12-04 to the app `studbook` (gru), revision `18c83e6` (see `/api/health` on the machine for the full hash), after CI passed on both runs. Pre-deploy backup `20261204T184029Z` (SHA256 `c78d0288…d0d4`, matched on the machine), restore tested: 39 accounts, 1,311 horses, 0 problems; the 0.91 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. After the deploy the world's audit is true and the page serves the panel. The guide was not walked through with a real account in production when this was written.
 
 From QA round 11 (a guided tutorial), chosen by the owner on 2026-12-04 as the next thing. The room has had its "next step" since the beginning; the League, the haras and the players' races had no guide at all, and a new player had to find the order of things alone.
 
