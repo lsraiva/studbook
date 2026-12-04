@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.90.0";
-import { paintCoat } from "./coat-portrait.js?v=0.90.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.90.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.90.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.91.0";
+import { paintCoat } from "./coat-portrait.js?v=0.91.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.91.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.91.0";
 
 import {
   applyAction,
@@ -1322,7 +1322,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.90.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.91.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2924,7 +2924,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.90.0");
+      module ??= await import("./registry-card.js?v=0.91.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2988,7 +2988,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.90.0");
+  recapModule ??= import("./recap.js?v=0.91.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3200,6 +3200,7 @@ function worldTick(v) {
   if (!on) {
     worldData = null;
     renderWallet(v);
+    renderGuide();
     // a link to a screen that is not there (offline, or a server without the League) lands on the ledger
     if (["league", "haras"].includes(document.body.dataset.screen)) showScreen("ledger");
     return;
@@ -3418,6 +3419,110 @@ const worldDrawn = {};
  * that rebuilt the whole League panel every five seconds while a meeting was near, and it blinked.
  */
 const withoutClocks = (html) => html.replace(/(<span class="countdown[^>]*>)[^<]*/g, "$1");
+/**
+ * First steps in the League (0.91). The room has had its "next step" since the beginning; the League,
+ * the haras and the players' races had nothing, and a new player had to find the order of things alone:
+ * test tokens, a registered horse, a meeting, a race of players, the wallet.
+ *
+ * Nothing here is kept by the server and nothing is paid for it. A step is done when the world says so
+ * (and stays done on this device afterwards, since the world forgets old races); the player may put the
+ * guide away and bring it back. It is drawn again only when what it says has changed.
+ */
+const GUIDE_KEY = "studbook:guide";
+let guideDrawn = null;
+const guideKey = () => `${GUIDE_KEY}:${view?.account?.id ?? view?.account?.email ?? "me"}`;
+function guideKept() { try { return JSON.parse(readStore(guideKey()) || "{}") ?? {}; } catch { return {}; } }
+function guideKeep(change) { const kept = { ...guideKept(), ...change }; writeStore(guideKey(), JSON.stringify(kept)); return kept; }
+function guideSteps(w) {
+  const l = w.league ?? {};
+  const R = w.races ?? { open: [], last: [] };
+  const ran = Object.values(w.career ?? {}).some((c) => c.starts > 0);
+  const atLeague = w.registered.some((r) => r.active && !r.atFoot && w.career?.[r.horseId]?.away);
+  const entered = (l.upcoming ?? []).some((m) => m.mine) || R.open.some((r) => r.mine);
+  return [
+    { key: "grant", title: `Receba ${stud(w.faucet)} de teste`, done: w.granted,
+      why: "É o dinheiro da Liga. É de teste: não tem valor e não pode ser sacado.", go: "Receber", sel: "#world-grant" },
+    { key: "register", title: "Registre um cavalo num haras", done: w.registered.length > 0,
+      why: `Só cavalo registrado, com baia paga, corre na Liga. O registro custa ${stud(w.fees.register)} e a baia é paga por semana ao haras que você escolher. O cavalo precisa ter 2 anos ou mais.`, go: "Registrar", sel: "#world-register",
+      wait: "Você precisa de um cavalo de 2 anos ou mais no seu haras e de um haras com baia livre." },
+    { key: "enter", title: "Inscreva o cavalo numa reunião", done: entered || ran,
+      why: "As reuniões têm hora marcada e são por classe. A inscrição é paga em $STUD e vira o prêmio de quem chega na frente.", go: "Ver as reuniões", sel: "[data-league-enter]",
+      wait: atLeague ? "Não há reunião aberta para a classe do seu cavalo agora; as próximas aparecem na lista." : "Seu cavalo está a caminho da Liga. Em instantes ele pode ser inscrito." },
+    { key: "run", title: "Monte a corrida ao vivo", done: ran,
+      why: "Na hora da largada, abra a corrida e dê as ordens: poupar no começo e atacar no fim costuma render mais. Quem não aparece corre do mesmo jeito, sem ordens.", go: "Aguardar a largada", sel: "[data-league-ride]",
+      wait: "Inscreva um cavalo primeiro; o botão para aguardar a largada aparece na reunião." },
+    { key: "race", title: "Crie ou entre numa corrida de jogadores", done: R.open.some((r) => r.mine) || R.last.some((r) => (r.result?.order ?? []).some((row) => row.mine)),
+      why: "Corridas que os próprios jogadores montam: você escolhe a pista, o número de cavalos, se é amistosa ou com inscrição e como o prêmio é dividido. A amistosa não custa nada.", go: "Ver as corridas", sel: "#race-create, #races-open",
+      wait: "Para criar ou entrar você precisa de um cavalo na Liga que não esteja inscrito em outra corrida." },
+    { key: "wallet", title: "Confira o extrato na Carteira", done: false,
+      why: "Tudo o que entrou e saiu em $STUD e em guinéus fica lá, linha por linha.", go: "Abrir a Carteira", screen: "ledger", sel: "#wallet-panel" },
+  ];
+}
+function renderGuide() {
+  const panel = el("guide-panel");
+  const host = el("guide");
+  const back = el("guide-back");
+  if (!panel || !host) return;
+  const w = worldData;
+  const on = Boolean(w && view?.world && view?.cloud);
+  let kept = on ? guideKept() : {};
+  const steps = on ? guideSteps(w) : [];
+  // a step once done stays done here: the world keeps only the last few races
+  const fresh = steps.filter((s) => s.done && !kept[s.key]).map((s) => [s.key, 1]);
+  if (fresh.length) kept = guideKeep(Object.fromEntries(fresh));
+  for (const step of steps) step.done = Boolean(step.done || kept[step.key]);
+  const show = on && !kept.off;
+  if (back && back.hidden !== !(on && kept.off)) back.hidden = !(on && kept.off);
+  if (panel.hidden !== !show) panel.hidden = !show;
+  if (!show) { guideDrawn = null; return; }
+  const count = steps.filter((s) => s.done).length;
+  const current = steps.find((s) => !s.done) ?? null;
+  const html =
+    `<div class="guide-head"><h2 id="guide-title">Primeiros passos na Liga</h2><span class="guide-count">${nf(count)} de ${nf(steps.length)}</span>` +
+    `<button class="tiny" type="button" id="guide-hide">${current ? "Dispensar" : "Fechar"}</button></div>` +
+    (current
+      ? `<p class="hint">A Liga é o andar de cima do jogo: corridas com hora marcada, em $STUD de teste. Estes passos mostram o caminho; faça no seu tempo.</p>`
+      : `<p class="guide-done">Você já fez o caminho todo. Daqui em diante: um <a href="#haras">haras</a> próprio recebe o aluguel das baias, um cavalo pode ser cedido em arrendamento, e o certificado mostra a nota dele a quem for arrendar.</p>`) +
+    `<ol class="guide-steps">` + steps.map((s, i) => {
+      const here = s === current;
+      const there = here && s.sel ? [...document.querySelectorAll(s.sel)].length > 0 : true;
+      return `<li class="guide-step${s.done ? " done" : here ? " here" : ""}" data-guide-step="${esc(s.key)}"${here ? ` aria-current="step"` : ""}>` +
+        `<span class="guide-mark" aria-hidden="true">${s.done ? "✓" : nf(i + 1)}</span>` +
+        `<div><b>${esc(s.title)}</b>${s.done ? ` <span class="guide-ok">feito</span>` : ""}` +
+        (here ? `<p>${esc(s.why)}</p>${!there && s.wait ? `<p class="hint">${esc(s.wait)}</p>` : ""}<button class="brass" type="button" data-guide-go="${esc(s.key)}">${esc(s.go)}</button>` : "") +
+        `</div></li>`;
+    }).join("") + `</ol>`;
+  if (html === guideDrawn && host.innerHTML) return;
+  host.innerHTML = html;
+  guideDrawn = html;
+}
+/** Take the player to where a step is done, and show the place. */
+function guideGo(key) {
+  const step = worldData ? guideSteps(worldData).find((s) => s.key === key) : null;
+  if (!step) return;
+  if (key === "wallet") guideKeep({ wallet: 1 });
+  const find = () => (step.sel ? document.querySelector(step.sel) : null);
+  const target = find();
+  const screenOf = (node) => (node?.closest?.("#world-haras") ? "haras" : step.screen ?? "league");
+  showScreen(screenOf(target));
+  renderGuide();
+  setTimeout(() => {
+    const node = find() ?? el(step.screen === "ledger" ? "wallet-panel" : "world-panel");
+    if (!node) return;
+    node.scrollIntoView({ block: "center", behavior: REDUCED_MOTION ? "auto" : "smooth" });
+    node.classList.add("guide-flash");
+    setTimeout(() => node.classList.remove("guide-flash"), 2400);
+    const focus = node.matches("button, input, select") ? node : node.querySelector("select, input, button");
+    try { focus?.focus({ preventScroll: true }); } catch { /* nothing to focus */ }
+  }, 320);
+}
+document.addEventListener("click", (event) => {
+  const go = event.target.closest?.("[data-guide-go]");
+  if (go) return void guideGo(go.dataset.guideGo);
+  if (event.target.closest?.("#guide-hide")) { guideKeep({ off: 1 }); return void renderGuide(); }
+  if (event.target.closest?.("#guide-show")) { guideKeep({ off: 0 }); renderGuide(); el("guide-panel")?.scrollIntoView({ block: "start", behavior: REDUCED_MOTION ? "auto" : "smooth" }); }
+});
+
 function paintWorld(host, html, force) {
   if (!host) return;
   const mark = withoutClocks(html);
@@ -3437,11 +3542,12 @@ function renderWorld(force = false) {
   // the screens are redrawn every few seconds, by the clock and by each look at the server. That must
   // not happen under somebody's fingers: what was being typed in a field would be lost.
   // The player's own change, or the next tick once the field is left, draws it.
-  if (!force && host.innerHTML && document.activeElement?.matches?.(".world-host input, .world-host select")) return;
+  // (the guide is not under her fingers: it follows the world even while a field is in use)
+  if (!force && host.innerHTML && document.activeElement?.matches?.(".world-host input, .world-host select")) return void renderGuide();
   // nor while a button is asking "confirm?": the answer would be lost with the button
   if (!force && host.innerHTML && payArmed?.button?.isConnected && payArmed.button.closest(".world-host") && payFresh(payArmed.key)) return;
   const w = worldData;
-  if (!w) { for (const h of [host, hostHaras]) if (h) { h.innerHTML = `<p class="hint">Carregando a Liga…</p>`; worldDrawn[h.id] = ""; } return; }
+  if (!w) { for (const h of [host, hostHaras]) if (h) { h.innerHTML = `<p class="hint">Carregando a Liga…</p>`; worldDrawn[h.id] = ""; } renderGuide(); return; }
   const horses = (view?.horses ?? []).filter((h) => !h.retired);
   const registered = new Set(w.registered.map((r) => r.horseId));
   const free = horses.filter((h) => !registered.has(h.id));
@@ -3576,6 +3682,7 @@ function renderWorld(force = false) {
     leaseOwn +
     `<h3>Todos os haras</h3><p class="world-note">Onde alojar um cavalo, e os que estão à venda. O registro e a renovação da baia ficam na tela <a href="#league">Liga</a>.</p><div class="world-grid">${shown.join("")}</div>`,
     force);
+  renderGuide();
 }
 document.addEventListener("click", (event) => {
   const grant = event.target.closest?.("#world-grant");
@@ -4204,7 +4311,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.90.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.91.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
