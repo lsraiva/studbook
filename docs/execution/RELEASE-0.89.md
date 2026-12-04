@@ -1,6 +1,8 @@
 # Release 0.89.0 — races the players make for themselves
 
-State: **not deployed** (branch `feat/player-races-20261204`).
+State: **deployed** 2026-12-04 to the app `studbook` (gru), revision `b082ab2` (see `/api/health` on the machine for the full hash). Pre-deploy backup `20261204T121147Z` (SHA256 `f9c9d4e5…8758`, matched on the machine), restore tested: 38 accounts, 1,274 horses, 0 problems; the 0.89 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. After the deploy the world's audit is true. No players' race had been made in production when this was written.
+
+**Merged before the browser job had finished.** On the first head the browser job failed on both runs in `no-flicker.spec.mjs` (0.88's test): on the loaded runner the cross-fade to the next screen began more than a second after the change, inside the window the test watches, and was counted as animation. The trace of the failed run shows the screen still `yard` a second after the change to `racing`. The test now waits for the screen it changed to and names the animations it sees. The owner, who had checked the game himself, merged without waiting for the second run; engine and contracts had passed on the merged head.
 
 Asked for by the owner on 2026-12-04: a way for players to create races and compete with each other, without it being one of the platform's meetings. Until now two players could hardly race each other: rooms run on their own clocks, and the League has meetings at fixed times against whoever turns up. Test token only.
 
