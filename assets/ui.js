@@ -3,10 +3,10 @@
 
 import { CloudSocket, apiCall, detectServer, tokenStore } from "./net.js?v=0.9.2";
 import { SERVER_URL, HAS_QUERY_SERVER } from "./config.js?v=0.9.2";
-import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.87.0";
-import { paintCoat } from "./coat-portrait.js?v=0.87.0";
-import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.87.0";
-import { Ambience, sceneFor } from "./ambience.js?v=0.87.0";
+import { appearanceFor, coatSvg, setLooks } from "./phenotype.js?v=0.88.0";
+import { paintCoat } from "./coat-portrait.js?v=0.88.0";
+import { bank, tabIndicator, eliteStamp } from "./micro.js?v=0.88.0";
+import { Ambience, sceneFor } from "./ambience.js?v=0.88.0";
 
 import {
   applyAction,
@@ -445,6 +445,14 @@ new MutationObserver(() => ambience.duck(document.body.classList.contains("stage
 // the light changes while the page stays open: look again now and then
 setInterval(ambienceScene, 5 * 60 * 1000);
 
+/** For a moment after a screen is arrived at, its cards may rise into place; a redraw later may not. */
+let arrivingTimer = 0;
+function arriving() {
+  document.body.classList.add("arriving");
+  clearTimeout(arrivingTimer);
+  arrivingTimer = setTimeout(() => document.body.classList.remove("arriving"), 900);
+}
+arriving();
 function showScreen(name) {
   let next = SCREENS.includes(name) ? name : "yard";
   // the League's screens exist only where the server has the League: offline, or without it, a
@@ -465,6 +473,7 @@ function showScreen(name) {
     document.body.dataset.screen = next;
   }
   if (location.hash.replace("#", "") !== screen) history.replaceState(null, "", `#${screen}`);
+  arriving();
   for (const button of document.querySelectorAll(".tab")) {
     button.setAttribute("aria-current", String(button.dataset.screen === screen));
   }
@@ -728,7 +737,35 @@ function watchRoom(delay) {
 document.addEventListener("visibilitychange", () => { if (!document.hidden) watchRoom(300); });
 window.__studbookRoomWatch = { timer: () => roomTimer, mark: () => roomVersion };
 
+/**
+ * What a state would draw, in two parts: everything but the field's odds, and the field. The odds
+ * of a causal race arrive in instalments, one a second, and the page used to build every screen
+ * again for each of them: while a player waited for a race the whole game blinked. A state that
+ * changes nothing draws nothing, and one that only sharpens the odds draws only the field.
+ */
+let drawnRest = "";
+let drawnField = "";
+function stateParts(msg) {
+  if (!msg?.view) return null;
+  const { paddock, oddsPending, ...rest } = msg.view;
+  try {
+    return { rest: `${roomMark(msg)}|${msg.world ? 1 : 0}|${JSON.stringify(msg.account ?? null)}|${JSON.stringify(msg.seats ?? null)}|${JSON.stringify(rest)}`, field: JSON.stringify([paddock ?? null, oddsPending ?? null]) };
+  } catch { return null; }
+}
 function onState(msg) {
+  const parts = stateParts(msg);
+  if (parts && view && drawnRest && parts.rest === drawnRest) {
+    roomVersion = roomMark(msg);
+    const sameField = parts.field === drawnField;
+    drawnField = parts.field;
+    view = { ...view, paddock: msg.view.paddock, oddsPending: msg.view.oddsPending };
+    if (!sameField) renderPaddock(view);
+    refineOdds(view);
+    watchRoom();
+    return;
+  }
+  drawnRest = parts?.rest ?? "";
+  drawnField = parts?.field ?? "";
   roomVersion = roomMark(msg);
   setLooks(msg.view?.looks); // inherited coats and markings, before anything is drawn
   view = msg.view ? { ...msg.view, room: msg.room ?? msg.view.room ?? null, cloud: Boolean(msg.cloud ?? msg.view.cloud), world: Boolean(msg.world), account: msg.account ?? msg.view.account ?? null } : null;
@@ -1285,7 +1322,7 @@ const stagedBirths = new Set();
 
 /** The cinematic birth (assets/birth-scene.js): parents in their coats, then the foal in its own. */
 async function stageBirth(foal, v, fanfare) {
-  const { playBirth } = await import("./birth-scene.js?v=0.87.0");
+  const { playBirth } = await import("./birth-scene.js?v=0.88.0");
   const find = (id) => (v.horses ?? []).find((horse) => horse.id === id) ?? null;
   const who = (horse, fallbackName, fallbackSrc, age) => ({
     name: horse?.name ?? fallbackName ?? "",
@@ -2167,13 +2204,13 @@ function renderFirsts(v) {
   table.parentElement.insertBefore(strip, table);
 }
 
+let paddockDrawn = "";
 function renderPaddock(v) {
   const box = el("meeting");
   if (!box || !box.parentElement) return;
   const old = document.getElementById("paddock");
-  if (old) old.remove();
   const rows = Array.isArray(v.paddock) ? v.paddock : [];
-  if (!rows.length) return;
+  if (!rows.length) { if (old) old.remove(); paddockDrawn = ""; return; }
 
   const mean = v.field && v.field.mean ? v.field.mean : 0;
   const wrap = document.createElement("div");
@@ -2227,7 +2264,11 @@ function renderPaddock(v) {
       })
       .join("") +
     `</ol>`;
-  box.parentElement.insertBefore(wrap, box);
+  // the same field as is on the page: leave it there (what is on the page was translated since, so
+  // it is compared as it was written)
+  if (old && paddockDrawn === wrap.innerHTML) return;
+  paddockDrawn = wrap.innerHTML;
+  if (old) old.replaceWith(wrap); else box.parentElement.insertBefore(wrap, box);
 }
 
 function renderSeasonReport(v) {
@@ -2883,7 +2924,7 @@ async function shareHorse(horse, { button = null } = {}) {
     picture.classList.add("loading");
     for (const node of poses.children) node.setAttribute("aria-pressed", String(node.dataset.pose === pose));
     try {
-      module ??= await import("./registry-card.js?v=0.87.0");
+      module ??= await import("./registry-card.js?v=0.88.0");
       const drawn = await module.drawRegistryCard({
         horse,
         appearance: appearanceFor(horse),
@@ -2947,7 +2988,7 @@ let recapSavedAt = 0;
 function recapTick(v) {
   if (!v || !v.stable) return;
   const key = `studbook:seen:${v.room?.id ?? "offline"}:${v.stable.id}`;
-  recapModule ??= import("./recap.js?v=0.87.0");
+  recapModule ??= import("./recap.js?v=0.88.0");
   recapModule.then(({ snapshotOf, computeRecap, showRecap }) => {
     const now = snapshotOf(v);
     if (!recapChecked) {
@@ -3298,14 +3339,21 @@ function renderWallet(v = view) {
 }
 /** One of the League's screens, drawn only when it changed and with the forms' choices put back. */
 const worldDrawn = {};
+/**
+ * What a screen shows, without the figures of its clocks. A countdown is kept moving by its own
+ * ticker (tickCountdowns), so "8s" turning into "3s" is not a reason to build the screen again:
+ * that rebuilt the whole League panel every five seconds while a meeting was near, and it blinked.
+ */
+const withoutClocks = (html) => html.replace(/(<span class="countdown[^>]*>)[^<]*/g, "$1");
 function paintWorld(host, html, force) {
   if (!host) return;
-  if (!force && html === worldDrawn[host.id] && host.innerHTML) return;
+  const mark = withoutClocks(html);
+  if (!force && mark === worldDrawn[host.id] && host.innerHTML) return;
   // a choice made in a form (which haras, which horse) outlives the redraw. Before 0.81 the
   // register form went back to the first haras every few seconds, and the player paid the wrong one.
   const kept = formChoices(host);
   host.innerHTML = html;
-  worldDrawn[host.id] = html;
+  worldDrawn[host.id] = mark;
   restoreChoices(host, kept, force);
 }
 function renderWorld(force = false) {
@@ -4057,7 +4105,7 @@ function renderPasture(herd) {
     elite: Boolean(horse.stakes) || horse.band === "near elite",
   }));
   if (pasture) return pasture.set(list);
-  pastureLoading ??= import("./paddock-scene.js?v=0.87.0").then(({ Paddock }) => {
+  pastureLoading ??= import("./paddock-scene.js?v=0.88.0").then(({ Paddock }) => {
     // ?pasture=dusk or ?pasture=day pins the light (previews); otherwise it follows the clock
     const pinned = new URLSearchParams(location.search).get("pasture");
     pasture = new Paddock(host, {
