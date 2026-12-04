@@ -2332,3 +2332,10 @@ button.busy { opacity: 0.75; cursor: progress; }
 .guide-back { margin: 0 0 var(--space-3); }
 .guide-back[hidden] { display: none; }
 .guide-flash { outline: 2px solid var(--brass); outline-offset: 4px; border-radius: 8px; }
+
+/* ---- 0.92: the rest of QA round 10 ---- */
+/* R10-39: on a touch screen a disabled button lets the tap through, and ui.js answers it with the reason */
+@media (hover: none) { button:disabled[title] { pointer-events: none; } }
+/* R10-40: the switch for the digit shortcuts is for keyboards; a phone has none to switch off */
+@media (hover: none), (max-width: 760px) { #keys { display: none; } }
+.recap-paused { font-size: 0.82rem; color: var(--muted); }
