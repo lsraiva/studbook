@@ -1,6 +1,6 @@
 # Release 0.90.0 — the maker of a race chooses how its purse is divided
 
-State: **not deployed** (branch `feat/race-prizes-20261204`).
+State: **deployed** 2026-12-04 to the app `studbook` (gru), revision `c32bd6a` (see `/api/health` on the machine for the full hash), after CI passed on both runs. Pre-deploy backup `20261204T142015Z` (SHA256 `3d1da91b…dfdc1`, matched on the machine), restore tested: 39 accounts, 1,320 horses, 0 problems; the 0.90 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. The one players' race in production (P1, run on 0.89) had been settled; none was open. After the deploy the world's audit is true. No race had been made with the new choice in production when this was written.
 
 Asked for by the owner on 2026-12-04, after trying 0.89 in production: a race of two at 100 $STUD paid 120 to the winner and 40 to the loser, because every players' race divided its purse as the League does (50 / 25 / 15 / 10, the winner taking what a short field leaves). With two runners the first should take the whole prize; and whoever makes the race should choose how the prize is divided. Test token only.
 
