@@ -1,6 +1,6 @@
 # Release 0.92.0 — the rest of QA round 10
 
-State: **not deployed** (branch `fix/qa10-rest-20261205`).
+State: **deployed** 2026-12-07 to the app `studbook` (gru), revision `e919d95` (see `/api/health` on the machine for the full hash), after CI passed on both runs. Pre-deploy backup `20261207T113144Z` (SHA256 `ed55e8b5…6a9c`, matched on the machine), restore tested: 43 accounts, 1,483 horses, 0 problems; the 0.92 server started on the restored copy and left horses, balances, `world.json` and `users.json` identical. After the deploy the world's audit is true and the page serves the switch and the new recap. None of the four was watched with a real account in production when this was written.
 
 Four of the five items left open in 0.87. Nothing on the server changes and no data in production is touched: everything here is in the page.
 
